@@ -3,7 +3,7 @@ import { Building2, Copy, Languages, ScanLine, Settings, Users } from 'lucide-re
 import type { ReactNode } from 'react'
 import { setLanguage, useText } from '../i18n'
 import { paths } from '../routes/paths'
-import { Avatar, Button, HrefLink } from '../ui'
+import { Avatar, Button, HrefLink, useProductName } from '../ui'
 import { useSession } from './use-session'
 
 const NAV_LINK =
@@ -17,6 +17,7 @@ const NAV_LABEL = 'max-md:sr-only'
 export function Shell({ children }: { children: ReactNode }) {
   const { t, language } = useText()
   const { me } = useSession()
+  const product = useProductName()
   const sections = [
     { href: paths.scan, label: t('contacts.nav.scan'), icon: <ScanLine aria-hidden /> },
     { href: paths.contacts(), label: t('contacts.nav.contacts'), icon: <Users aria-hidden /> },
@@ -36,9 +37,9 @@ export function Shell({ children }: { children: ReactNode }) {
         <div className="mx-auto flex h-14 max-w-6xl items-center gap-1 px-3 sm:gap-2 sm:px-6">
           <HrefLink href={paths.scan} className="mr-2 flex shrink-0 items-center gap-2.5 text-[15px] font-semibold tracking-tight text-stone-900" activeOptions={{ includeSearch: false }}>
             <span aria-hidden className="grid size-6 place-items-center rounded-md bg-accent text-xs font-bold text-white">
-              {t('contacts.productMark')}
+              {product.mark}
             </span>
-            <span className="hidden lg:inline">{t('contacts.product')}</span>
+            <span className="hidden lg:inline">{product.name}</span>
           </HrefLink>
           <nav aria-label={t('contacts.nav.label')} className="flex min-w-0 items-center gap-0.5 overflow-x-auto sm:gap-1">
             {sections.map((section) => (

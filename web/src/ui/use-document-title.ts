@@ -1,10 +1,9 @@
 import { useEffect } from 'react'
-import { useText } from '../i18n'
+import { useProductName } from './use-product-name'
 
 /** Page-owned title, restored on unmount so loading/error routes never retain the previous page. */
 export function useDocumentTitle(title: string): void {
-  const { t } = useText()
-  const product = t('contacts.product')
+  const product = useProductName().name
   useEffect(() => {
     const previous = document.title
     const next = `${title} – ${product}`

@@ -11,7 +11,7 @@ locales:
 
       Administrators choose whether cards are registered automatically, after a member's review, or entered by hand, and set the confidence thresholds, the fields that must be read, and whether automatically created contacts start out private. Cards are read through the Project's AI Gateway; the settings page shows which model reads them and whether images leave the cluster. Card images and contacts are stored in the Project's own database, and members sign in with their organisation account. Without AI Gateway, images are still kept and each card is entered by hand.
   ja:
-    title: Contacts
+    title: 名刺・連絡先
     tagline: 名刺を撮るだけでチームの連絡先になり、その人と誰が面識があるかがすぐに分かります。
     overview: |
       Contacts は、チームが受け取った名刺をひとつの共有連絡先にまとめるアプリです。名刺は自動で読み取られ、人と会社ごとに整理され、誰が会ったかも記録されます。連絡を取る前に、社内ですでに面識のある人を Project のメンバーなら誰でも確かめられます。

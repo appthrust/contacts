@@ -10,3 +10,4 @@ export { Avatar, Badge, formatDate, formatDateTime, initialsOf, type BadgeTone }
 export { ConfirmDialog, Dialog } from './overlay'
 export { useDebouncedValue } from './use-debounced-value'
 export { useDocumentTitle } from './use-document-title'
+export { productName, useProductName, type ProductName } from './use-product-name'

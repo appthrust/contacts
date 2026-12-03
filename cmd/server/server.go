@@ -11,6 +11,7 @@ import (
 	"github.com/appthrust/appserver-go/appserver/releaseidentity"
 	"github.com/appthrust/appserver-go/appserver/requestlog"
 	"github.com/appthrust/contacts/cmd/server/internal/api"
+	"github.com/appthrust/contacts/cmd/server/internal/appname"
 	"net/http"
 	"net/url"
 	"os"
@@ -38,13 +39,16 @@ func newHandler(staticDir, upstreamURL, projectID string, contacts http.Handler,
 	if err != nil {
 		return nil, err
 	}
-	catalog := launcher.NewCatalog(platformclient.New(upstreamURL, projectID, platformclient.WithHTTPClient(authenticator.HTTPClient())), "contacts")
+	platform := platformclient.New(upstreamURL, projectID, platformclient.WithHTTPClient(authenticator.HTTPClient()))
+	catalog := launcher.NewCatalog(platform, "contacts")
+	application := appname.NewResolver(platform, upstreamURL, projectID, authenticator.HTTPClient(), "contacts")
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /config", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		writeJSON(w, http.StatusOK, map[string]string{"projectId": projectID, "publicUrl": os.Getenv("CONTACTS_PUBLIC_URL"), "directoryUrl": os.Getenv("CONTACTS_DIRECTORY_PUBLIC_URL")})
 	})
 	mux.Handle("GET /launcher", launcher.NewHandler(catalog, authenticator.Authenticate))
+	mux.Handle("GET /application", appname.NewHandler(application, authenticator.Authenticate))
 	mux.Handle("GET /releasez", releaseidentity.NewHandler("CONTACTS", func(w http.ResponseWriter, r *http.Request) {
 		requestlog.SetOutcome(r, "unavailable", "release_status_unavailable")
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
