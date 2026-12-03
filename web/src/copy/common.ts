@@ -2,7 +2,7 @@
 import { defineDashboardMessages } from '@appthrust/platform-dashboard-i18n'
 
 export const commonMessages = defineDashboardMessages({
-  'contacts.product': { defaultMessage: 'Contacts', translations: { ja: '名刺' } },
+  'contacts.product': { defaultMessage: 'Contacts', translations: { ja: '名刺・連絡先' } },
   'contacts.productMark': { defaultMessage: 'C', translations: { ja: '名' } },
   'contacts.language.ja': { defaultMessage: '日本語', translations: { ja: '日本語' } },
   'contacts.language.en': { defaultMessage: 'English', translations: { ja: 'English' } },

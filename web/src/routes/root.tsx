@@ -3,7 +3,7 @@ import { createRootRouteWithContext, notFound, Outlet, useRouter, type ErrorComp
 import { SearchX } from 'lucide-react'
 import { useEffect } from 'react'
 import { isContactsError } from '../api/contacts'
-import { configQuery, meQuery } from '../api/queries'
+import { applicationNameQuery, configQuery, meQuery } from '../api/queries'
 import { useText } from '../i18n'
 import { Shell } from '../shell/shell'
 import { EmptyState, LinkButton, Loading, LoadFailed, useDocumentTitle } from '../ui'
@@ -75,7 +75,13 @@ function RootPending() {
 
 export const rootRoute = createRootRouteWithContext<RouterContext>()({
   // `GET /me` upserts the signed-in member (and links Directory) first; everything else reads after it.
-  beforeLoad: ({ context }) => Promise.all([context.queryClient.ensureQueryData(meQuery), context.queryClient.ensureQueryData(configQuery)]),
+  // The application name never rejects (null on failure), so it cannot hold the shell back.
+  beforeLoad: ({ context }) =>
+    Promise.all([
+      context.queryClient.ensureQueryData(meQuery),
+      context.queryClient.ensureQueryData(configQuery),
+      context.queryClient.ensureQueryData(applicationNameQuery),
+    ]),
   component: () => (
     <Shell>
       <Outlet />

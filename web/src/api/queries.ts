@@ -31,6 +31,23 @@ export const PAGE_SIZE = 30
 
 export const configQuery = queryOptions({ queryKey: [...CONTACTS_KEY, 'config'], queryFn: () => contactsApi.config(), staleTime: Infinity })
 
+/**
+ * The Application's display name from the Platform API (the name the Dashboard shows), or null
+ * when it has none or cannot be read: the shell then keeps its built-in product name, so a
+ * failure here never blocks a page.
+ */
+export const applicationNameQuery = queryOptions({
+  queryKey: [...CONTACTS_KEY, 'application'],
+  queryFn: async (): Promise<string | null> => {
+    try {
+      return (await contactsApi.application()).displayName.trim() || null
+    } catch {
+      return null
+    }
+  },
+  staleTime: 60_000,
+})
+
 export const meQuery = queryOptions({ queryKey: [...CONTACTS_KEY, 'me'], queryFn: () => contactsApi.me(), staleTime: 60_000 })
 
 /** The caller's cards, newest first; re-read every 3 s while any loaded card waits for OCR. */

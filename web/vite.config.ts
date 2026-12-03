@@ -3,7 +3,7 @@ import tailwindcss from '@tailwindcss/vite'
 import { defineConfig, type ProxyOptions } from 'vite'
 
 // Dev transport mirrors production: cmd/server serves the SPA,
-// `/api/contacts/v1/*`, `/config` and the app switcher's `/launcher`
+// `/api/contacts/v1/*`, `/config`, `/application` and the app switcher's `/launcher`
 // from one origin, and the OIDC edge (Envoy) in front of it attaches
 // Authorization. In dev those paths go to the in-repo mock (`bun run mock`,
 // src/dev/mock-server.ts), which needs no token. To exercise a real contacts
@@ -34,6 +34,6 @@ export default defineConfig({
   server: {
     port: Number(process.env.CONTACTS_PORT ?? 5248),
     strictPort: true,
-    proxy: { '/api': proxy, '/config': proxy, '/launcher': proxy },
+    proxy: { '/api': proxy, '/config': proxy, '/application': proxy, '/launcher': proxy },
   },
 })

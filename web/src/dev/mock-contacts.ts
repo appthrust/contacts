@@ -876,9 +876,13 @@ function parseSettings(input: Record<string, unknown> | undefined): Settings | R
 
 const config = (): AppConfig => ({ projectId: 'pj-mock', publicUrl: PUBLIC_URL, directoryUrl: DIRECTORY_PUBLIC_URL })
 
-/** Handles `/config` and `/api/contacts/v1/*`; undefined for any other path. */
+/** `GET /application`: the Platform API's Application display name (cmd/server/internal/appname). */
+const application = () => ({ id: 'contacts', displayName: '名刺・連絡先' })
+
+/** Handles `/config`, `/application` and `/api/contacts/v1/*`; undefined for any other path. */
 export async function contactsRoutes(request: Request, url: URL): Promise<Response | undefined> {
   if (request.method === 'GET' && url.pathname === '/config') return json(config())
+  if (request.method === 'GET' && url.pathname === '/application') return json(application())
   if (!url.pathname.startsWith(`${BASE}/`)) return undefined
   const route = `${request.method} ${url.pathname.slice(BASE.length)}`
   let match: RegExpMatchArray | null

@@ -148,6 +148,8 @@ export type Me = {
 }
 /** `GET /config`: the Project and the browser origins the server was given (empty when unset). */
 export type AppConfig = { projectId: string; publicUrl: string; directoryUrl: string }
+/** `GET /application`: this installation's Application from the Platform API; `displayName` is empty when it has none. */
+export type AppIdentity = { id: string; displayName: string }
 export type Page<T> = { items: T[]; nextCursor: string | null }
 export type ApiError = { error: string; message: string }
 
@@ -239,6 +241,8 @@ export const sheetImageUrl = (sheetId: string) => `${BASE}/sheets/${encodeURICom
 export interface ContactsApi {
   /** `GET /config` from the server root. */
   config(): Promise<AppConfig>
+  /** `GET /application` from the server root. */
+  application(): Promise<AppIdentity>
   /** The caller (upserted), their roles, the Directory link, OCR availability and counts. */
   me(): Promise<Me>
   cards: {
@@ -341,6 +345,7 @@ export function createContactsApi(fetcher: Fetcher = (input, init) => fetch(inpu
 
   return {
     config: () => call<AppConfig>('GET', '/config', { root: true }),
+    application: () => call<AppIdentity>('GET', '/application', { root: true }),
     me: () => call<Me>('GET', '/me'),
     cards: {
       list: (params = {}) => call<Page<BusinessCard>>('GET', `/cards${searchOf(params)}`),
