@@ -8,6 +8,7 @@ import (
 
 	"github.com/appthrust/appserver-go/appserver/httpx"
 	"github.com/appthrust/contacts/cmd/server/internal/domain"
+	"github.com/appthrust/contacts/cmd/server/internal/ocr"
 	"github.com/appthrust/contacts/cmd/server/internal/store"
 )
 
@@ -40,7 +41,9 @@ func (a *API) me(s *request) (any, int, error) {
 	out.OCR.ReleaseModel = a.options.OCR.ReleaseModel
 	out.OCR.SheetSplit = a.options.OCR.SheetSplit
 	out.OCR.Models = []OCRModel{}
-	if a.options.OCR.Probe != nil {
+	if model := ocr.VisionModel(out.OCR.Extractor); model != "" {
+		out.OCR.Model = model
+	} else if a.options.OCR.Probe != nil {
 		out.OCR.OCRModelInfo = a.options.OCR.Probe(s.r.Context(), s.bearer)
 	}
 	var err error

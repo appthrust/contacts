@@ -44,15 +44,52 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           version="${TAG#v}"
-          [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$ ]]
-          test "${#version}" -le 63
+          bun hack/publish-entry.ts validate-version --version "$version"
           echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Recover any already recorded candidate before building
+        id: previous
+        if: steps.release.outputs.accepted == ''
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+          CLOUD_API_URL: ${{ vars.CLOUD_API_URL || 'https://api.appthrust.com' }}
+          CLOUD_CATALOG_ADMIN_TOKEN: ${{ secrets.CLOUD_CATALOG_ADMIN_TOKEN }}
+        run: |
+          set -euo pipefail
+          bun hack/publish-entry.ts recorded --version "$VERSION"
+          recorded="$(sed -n 's/^digest=//p' "$GITHUB_OUTPUT")"
+          if [[ -n "$recorded" ]]; then
+            test "$(oras resolve "ghcr.io/appthrust/contacts:$VERSION")" = "$recorded"
+            cosign verify --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+              --certificate-identity "https://github.com/appthrust/contacts/.github/workflows/publish.yml@refs/tags/v$VERSION" \
+              "ghcr.io/appthrust/contacts@$recorded" >/dev/null
+          fi
+      - name: Verify and tag the accepted multi-architecture index
+        if: steps.release.outputs.accepted != ''
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+          CANDIDATE: ${{ steps.release.outputs.source }}
+          DIGEST: ${{ steps.release.outputs.accepted }}
+        run: |
+          set -euo pipefail
+          image=ghcr.io/appthrust/contacts
+          test "$(oras resolve "$image:$CANDIDATE")" = "$DIGEST"
+          cosign verify --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            --certificate-identity "https://github.com/appthrust/contacts/.github/workflows/publish.yml@refs/tags/v$CANDIDATE" \
+            "$image@$DIGEST" >/dev/null
+          bun hack/publish-entry.ts await --version "$CANDIDATE" --digest "$DIGEST"
+          tags="$(oras repo tags "$image")"
+          if grep -Fxq "$VERSION" <<<"$tags"; then
+            test "$(oras resolve "$image:$VERSION")" = "$DIGEST"
+          else
+            oras tag "$image@$DIGEST" "$VERSION"
+          fi
       - name: Build and push both architectures
+        if: steps.release.outputs.accepted == '' && steps.previous.outputs.digest == ''
         env:
           VERSION: ${{ steps.release.outputs.version }}
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          docker buildx build --platform linux/amd64,linux/arm64 --push \
+          docker buildx build --target haiku-vision --platform linux/amd64,linux/arm64 --push \
             --tag "ghcr.io/appthrust/contacts:$VERSION" \
             --label "org.opencontainers.image.source=https://github.com/appthrust/contacts" \
             --label "org.opencontainers.image.version=$VERSION" \
@@ -63,10 +100,15 @@ jobs:
         id: image
         env:
           VERSION: ${{ steps.release.outputs.version }}
+          ACCEPTED: ${{ steps.release.outputs.accepted || steps.previous.outputs.digest }}
         run: |
           digest="$(oras resolve "ghcr.io/appthrust/contacts:$VERSION")"
           [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
-          test "$digest" = "$(jq -r '."containerimage.digest"' "$RUNNER_TEMP/contacts-image.json")"
+          expected="$ACCEPTED"
+          if [[ -z "$expected" ]]; then
+            expected="$(jq -r '."containerimage.digest"' "$RUNNER_TEMP/contacts-image.json")"
+          fi
+          test "$digest" = "$expected"
           cosign sign --yes "ghcr.io/appthrust/contacts@$digest"
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
       - name: Submit the catalog snapshot

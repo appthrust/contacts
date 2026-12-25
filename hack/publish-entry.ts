@@ -1,12 +1,24 @@
 import { createHash } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { appendFile } from 'node:fs/promises'
-import { parseArgs, promisify } from 'node:util'
+import { isDeepStrictEqual, parseArgs, promisify } from 'node:util'
 import { YAML } from 'bun'
 import { loadListing, type Listing, type MediaBlob, uploadMedia, validateListing } from './catalog-listing'
 
 const catalogRepository = 'ghcr.io/appthrust/catalog'
 const imageRepository = 'ghcr.io/appthrust/contacts'
+const standaloneWebAI = 'platform.appthrust.io/standalone-web-ai-v1'
+const projectPostgres = 'platform.appthrust.io/project-postgresql-v1'
+const sharedHTTP = 'platform.appthrust.io/shared-http-v1'
+const candidate = /^0\.4\.0-ink\.[1-9]\d*$/
+
+// A stable tag may only promote the index explicitly accepted on ink.
+const promotions = new Map<string, { source: string; digest: string }>([
+])
+function standaloneStream(version: string): string | undefined {
+  if (candidate.test(version)) return `candidate-${version}`
+  if (promotions.has(version)) return `pinned-${version}`
+}
 const digestPattern = /^sha256:[a-f0-9]{64}$/
 const versionPattern = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*)?$/
 const exec = promisify(execFile)
@@ -33,7 +45,7 @@ export interface CatalogEntry {
 interface Definition {
   apiVersion: string
   kind: string
-  metadata: { name: string }
+  metadata: { name: string; annotations?: Record<string, string> }
   spec: {
     display: { category: string; iconRef?: { name: string } }
     versions: CatalogVersion[]
@@ -41,47 +53,129 @@ interface Definition {
   }
 }
 
-export function validateRelease(version: string, digest: string): void {
+function validateVersion(version: string): void {
   if (version.length > 63 || !versionPattern.test(version)) {
     throw new Error('version must be SemVer without a v prefix or build metadata (at most 63 characters)')
   }
+  if (!standaloneStream(version) && !/^0\.[1-3]\.\d+$/.test(version)) {
+    throw new Error('unsupported release; stable publication is blocked until a candidate is accepted')
+  }
+}
+
+function validatePublication(version: string): void {
+  validateVersion(version)
+  if (!standaloneStream(version)) throw new Error('legacy tags require their original release source')
+}
+
+export function validateRelease(version: string, digest: string): void {
+  validateVersion(version)
+  const accepted = promotions.get(version)
+  if (accepted && accepted.digest !== digest) throw new Error('stable publication is blocked for an unaccepted digest')
   if (!digestPattern.test(digest) || digest === `sha256:${'0'.repeat(64)}`) {
     throw new Error('digest must be a non-placeholder sha256 image index digest')
   }
 }
 
-export function renderEntry(template: string, version: string, digest: string, previous?: CatalogEntry, listing?: Listing): CatalogEntry {
-  validateRelease(version, digest)
+function parseDefinition(template: string): Definition {
   const definition = YAML.parse(template) as Definition
   if (definition.apiVersion !== 'appthrust.io/v1alpha1' || definition.kind !== 'ApplicationStackDefinition' || definition.metadata.name !== 'contacts') {
     throw new Error('template must be the contacts ApplicationStackDefinition')
   }
-  if (previous && previous.slug !== 'contacts') throw new Error('previous entry must have slug contacts')
+  return definition
+}
 
-  // Every tag starts from the committed floor. Merge the store's history so the
-  // second app release cannot silently remove the first one from the catalog.
-  const versions = new Map<string, CatalogVersion>()
-  for (const candidate of [...definition.spec.versions, ...(previous?.versions ?? [])]) {
-    const existing = versions.get(candidate.name)
-    if (existing && (Object.keys(existing.images).length !== Object.keys(candidate.images).length ||
-      Object.entries(existing.images).some(([slot, image]) => candidate.images[slot] !== image))) {
-      throw new Error(`version ${candidate.name} already has different immutable images`)
+function databaseRequirement(image: string) {
+  return { database: { image, minimumLogicalStorageBytes: 1073741824 } }
+}
+
+function declaration(definition: Definition, key: string): Record<string, unknown> {
+  const raw = definition.metadata.annotations?.[key]
+  if (raw === undefined) return {}
+  const value = JSON.parse(raw)
+  // Reject duplicate keys in these compact version-to-pin declarations.
+  if (!value || typeof value !== 'object' || Array.isArray(value) || !Object.keys(value).length ||
+      JSON.stringify(value) !== raw.replace(/\s/g, '')) throw new Error(`invalid ${key} declaration`)
+  return value
+}
+
+function readHistory(entry: Pick<CatalogEntry, 'definitionYAML' | 'versions'>) {
+  const definition = parseDefinition(entry.definitionYAML)
+  const web = declaration(definition, standaloneWebAI)
+  const databases = declaration(definition, projectPostgres)
+  const shared = declaration(definition, sharedHTTP)
+  const indexed = new Map(entry.versions.map(v => [v.name, v]))
+  if (indexed.size !== entry.versions.length) throw new Error('duplicate catalog version')
+  let pins = 0
+  for (const v of definition.spec.versions) {
+    const index = indexed.get(v.name)
+    if (!index || index.stream !== v.stream || index.default !== v.default || index.minPlatformVersion !== v.minPlatformVersion ||
+        (index.served !== undefined && index.served !== v.served) || !isDeepStrictEqual(index.images, v.images)) {
+      throw new Error(`catalog and definition disagree for version ${v.name}`)
     }
-    versions.set(candidate.name, { ...candidate, images: { ...candidate.images }, default: false, served: true })
+    indexed.delete(v.name)
+    const stream = standaloneStream(v.name)
+    if (!stream) {
+      if (v.stream.startsWith('candidate-') || v.stream.startsWith('pinned-')) throw new Error('reserved candidate stream')
+      continue
+    }
+    const image = v.images.web
+    if (Object.hasOwn(shared, v.name)) throw new Error('standalone and Shared HTTP cannot overlap')
+    if (!image?.startsWith(`${imageRepository}@`) || Object.keys(v.images).length !== 1 ||
+        v.default !== false || v.served !== true || v.stream !== stream ||
+        web[v.name] !== image || !isDeepStrictEqual(databases[v.name], databaseRequirement(image))) {
+      throw new Error(`cannot retrofit standalone enrollment for ${v.name}`)
+    }
+    validateRelease(v.name, image.slice(imageRepository.length + 1))
+    const accepted = promotions.get(v.name)
+    if (accepted && web[accepted.source] !== image) throw new Error('missing accepted Contacts candidate')
+    pins++
+  }
+  if (indexed.size || Object.keys(web).length !== pins || Object.keys(databases).length !== pins) {
+    throw new Error('catalog annotations must refer only to recorded candidates')
+  }
+  if (definition.spec.versions.filter(v => v.default).length !== 1) throw new Error('catalog must retain exactly one default')
+  return { definition, web, databases }
+}
+
+export function renderEntry(template: string, version: string, digest: string, previous?: CatalogEntry, listing?: Listing): CatalogEntry {
+  validateRelease(version, digest)
+  if (previous && previous.slug !== 'contacts') throw new Error('previous entry must have slug contacts')
+  const floor = parseDefinition(template)
+  if ([standaloneWebAI, projectPostgres, sharedHTTP].some(key => floor.metadata.annotations?.[key] !== undefined) ||
+      floor.spec.versions.some(v => standaloneStream(v.name))) throw new Error('cannot enroll the catalog floor')
+  const history = previous && readHistory(previous)
+  // All versions share the same dependency graph. Only the signed opt-in
+  // version skips installation of Directory and the legacy gateway.
+  const definition = history?.definition ?? floor
+  const versions = new Map(definition.spec.versions.map(v => [v.name, v]))
+  for (const seed of floor.spec.versions) {
+    if (!isDeepStrictEqual(versions.get(seed.name)?.images, seed.images)) {
+      throw new Error(`version ${seed.name} already has different immutable images`)
+    }
   }
   const image = `${imageRepository}@${digest}`
+  const accepted = promotions.get(version)
+  if (accepted && history?.web[accepted.source] !== image) throw new Error('missing accepted Contacts candidate')
   const existing = versions.get(version)
   if (existing && (existing.images.web !== image || Object.keys(existing.images).length !== 1)) {
     throw new Error(`version ${version} already has different immutable images`)
   }
-  versions.set(version, {
-    ...existing,
-    name: version,
-    images: { web: image },
-    stream: version.split('.').slice(0, 2).join('.'),
-    served: true,
-    default: true,
-  })
+  if (!existing) {
+    const stream = standaloneStream(version)
+    if (stream) {
+      definition.metadata.annotations = {
+        ...definition.metadata.annotations,
+        [standaloneWebAI]: JSON.stringify({ ...history?.web, [version]: image }),
+        [projectPostgres]: JSON.stringify({ ...history?.databases, [version]: databaseRequirement(image) }),
+      }
+    } else {
+      for (const prior of versions.values()) prior.default = false
+    }
+    versions.set(version, {
+      name: version, images: { web: image }, stream: stream ?? version.split('.').slice(0, 2).join('.'),
+      served: true, default: !stream,
+    })
+  }
   definition.spec.versions = [...versions.values()]
   if (listing) validateListing(listing)
   const carried = listing ?? previous?.listing
@@ -111,8 +205,15 @@ export function renderListingUpdate(current: CatalogEntry, listing: Listing): Ca
 export function catalogContainsRelease(index: unknown, version: string, digest: string): boolean {
   if (!index || typeof index !== 'object' || !('schemaVersion' in index) || index.schemaVersion !== 1 ||
     !('entries' in index) || !Array.isArray(index.entries)) return false
-  return index.entries.some(entry => entry?.slug === 'contacts' && Array.isArray(entry.versions) &&
-    entry.versions.some((candidate: CatalogVersion) => candidate?.name === version && candidate.images?.web === `${imageRepository}@${digest}`))
+  const entries = index.entries.filter(entry => entry?.slug === 'contacts')
+  const versions: CatalogVersion[] = entries[0]?.versions
+  if (entries.length !== 1 || !Array.isArray(versions)) return false
+  const matches = versions.filter(v => v?.name === version)
+  const pin = matches[0]
+  if (matches.length !== 1 || pin?.images?.web !== `${imageRepository}@${digest}` || Object.keys(pin.images).length !== 1) return false
+  const stream = standaloneStream(version)
+  return !stream || (pin.default === false && pin.stream === stream &&
+    versions.filter(v => v?.default === true).length === 1 && versions.some(v => v?.default && v.name === '0.3.8'))
 }
 
 async function command(args: string[], deadline: number): Promise<string> {
@@ -120,6 +221,12 @@ async function command(args: string[], deadline: number): Promise<string> {
   if (remaining <= 0) throw new Error('catalog publication deadline exceeded')
   const { stdout } = await exec(args[0]!, args.slice(1), { timeout: Math.min(30_000, remaining), maxBuffer: 16 * 1024 * 1024 })
   return stdout
+}
+
+async function catalogLayer(digest: string, deadline: number): Promise<string> {
+  const bytes = await command(['oras', 'blob', 'fetch', '--output', '-', `${catalogRepository}@${digest}`], deadline)
+  if (`sha256:${createHash('sha256').update(bytes).digest('hex')}` !== digest) throw new Error('catalog layer digest mismatch')
+  return bytes
 }
 
 async function publishedRelease(version: string, digest: string, deadline: number): Promise<boolean> {
@@ -131,11 +238,14 @@ async function publishedRelease(version: string, digest: string, deadline: numbe
   if (manifest.artifactType !== 'application/vnd.appthrust.app-catalog.v1+json' ||
     layer?.mediaType !== 'application/json' || layer.annotations?.['org.opencontainers.image.title'] !== 'index.json' ||
     !digestPattern.test(layer.digest)) throw new Error('catalog artifact has an invalid index layer')
-  const bytes = await command(['oras', 'blob', 'fetch', '--output', '-', `${catalogRepository}@${layer.digest}`], deadline)
-  if (`sha256:${createHash('sha256').update(bytes).digest('hex')}` !== layer.digest) {
-    throw new Error('catalog index digest mismatch')
-  }
-  if (!catalogContainsRelease(JSON.parse(bytes), version, digest)) return false
+  const index = JSON.parse(await catalogLayer(layer.digest, deadline))
+  if (!catalogContainsRelease(index, version, digest)) return false
+  const entry = index.entries.find((e: CatalogEntry) => e.slug === 'contacts')
+  const document = manifest.layers.find((item: { annotations?: Record<string, string> }) =>
+    item.annotations?.['org.opencontainers.image.title'] === 'definitions/contacts.yaml')
+  if (document?.mediaType !== 'application/yaml' || !digestPattern.test(document.digest) ||
+      document.digest !== entry.definition?.digest) throw new Error('catalog has no matching Contacts definition layer')
+  readHistory({ definitionYAML: await catalogLayer(document.digest, deadline), versions: entry.versions })
   // latest may move before signing completes. Only a matching, trusted artifact
   // is publication proof; never treat the dispatch response as success.
   await command(['cosign', 'verify', '--certificate-oidc-issuer', 'https://token.actions.githubusercontent.com',
@@ -233,11 +343,15 @@ export async function submitEntry(
   fetcher: (url: string, init: RequestInit) => Promise<Response> = fetch,
   listing?: { listing: Listing; media: MediaBlob[] },
 ): Promise<CatalogPublication> {
+  validatePublication(version)
   validateRelease(version, digest)
   const client = catalogClient(baseURL, token, fetcher)
   const previous = await client.currentEntry()
-  if (listing) await uploadMedia(listing.media, baseURL, token, fetcher)
   const entry = renderEntry(template, version, digest, previous, listing?.listing)
+  if (standaloneStream(version) && (!previous || !entry.versions.some(v => v.default && v.name === '0.3.8'))) {
+    throw new Error('expected existing default Contacts 0.3.8')
+  }
+  if (listing) await uploadMedia(listing.media, baseURL, token, fetcher)
   await client.entryRequest('entries/contacts', 'PUT', entry)
   return client.publish()
 }
@@ -266,9 +380,14 @@ async function optionalListing(): Promise<{ listing: Listing; media: MediaBlob[]
 async function main(): Promise<void> {
   const [subcommand, ...args] = Bun.argv.slice(2)
   const { values } = parseArgs({ args, options: { version: { type: 'string' }, digest: { type: 'string' } }, strict: true })
-  if (subcommand === 'recorded') {
-    if (!values.version || values.digest) throw new Error('usage: bun hack/publish-entry.ts recorded --version <semver>')
-    validateRelease(values.version, `sha256:${'1'.repeat(64)}`)
+  if (subcommand === 'validate-version' || subcommand === 'recorded') {
+    if (!values.version || values.digest !== undefined) throw new Error(`usage: bun hack/publish-entry.ts ${subcommand} --version <semver>`)
+    validatePublication(values.version)
+    if (subcommand === 'validate-version') {
+      const pin = promotions.get(values.version)
+      if (pin && process.env.GITHUB_OUTPUT) await appendFile(process.env.GITHUB_OUTPUT, `source=${pin.source}\naccepted=${pin.digest}\n`)
+      return
+    }
     const token = process.env.CLOUD_CATALOG_ADMIN_TOKEN
     if (!token) throw new Error('CLOUD_CATALOG_ADMIN_TOKEN is required')
     const baseURL = (process.env.CLOUD_API_URL ?? 'https://api.appthrust.com').replace(/\/$/, '')

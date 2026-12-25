@@ -23,6 +23,22 @@ const (
 
 func Defaults() Settings { return domain.DefaultRegistrationSettings() }
 
+// ForEngine keeps unscored model output out of automatic registration by
+// default. Only an administrator saving settings for this reader can opt into auto;
+// a saved policy for another reader never grants that permission.
+func ForEngine(s Settings, engine string) Settings {
+	if ocr.VisionModel(engine) != "" {
+		if len(s.ExtractorPreference) != 1 || s.ExtractorPreference[0] != engine {
+			if s.Mode == ModeAuto {
+				s.Mode = ModeReview
+			}
+			s.ExtractorPreference = []string{engine}
+		}
+		s.OCRModel = ""
+	}
+	return s
+}
+
 type DecisionKind string
 
 const (
@@ -78,6 +94,7 @@ func Validate(s Settings) error {
 // Decide follows policy order: mode, required fields, strong link, ambiguous
 // candidate, then creation confidence. Name-only matches can never auto-link.
 func Decide(s Settings, x ocr.Extraction, r resolve.Resolution) Decision {
+	s = ForEngine(s, x.Engine)
 	if s.Mode == ModeOff {
 		return Decision{Kind: Unavailable}
 	}
@@ -87,6 +104,23 @@ func Decide(s Settings, x ocr.Extraction, r resolve.Resolution) Decision {
 	for _, name := range s.RequiredFields {
 		if !fieldPresent(x.Fields, name) {
 			return Decision{Kind: NeedsReview, Reason: "missing_field:" + name}
+		}
+	}
+	if ocr.VisionModel(x.Engine) != "" {
+		// An exact match can still be a misread email. Require reliable OCR
+		// before matching, even when the administrator allows a low threshold.
+		if !fieldPresent(x.Fields, "fullName") {
+			return Decision{Kind: NeedsReview, Reason: "missing_field:fullName"}
+		}
+		threshold := s.AutoCreateThreshold
+		if len(r.Contacts) > 0 {
+			threshold = max(threshold, s.AutoLinkThreshold)
+		}
+		if x.Overall <= 0 || x.Overall < threshold {
+			return Decision{Kind: NeedsReview, Reason: "low_confidence"}
+		}
+		if len(r.Contacts) > 1 {
+			return Decision{Kind: NeedsReview, Reason: "ambiguous_match"}
 		}
 	}
 	if len(r.Contacts) > 0 {

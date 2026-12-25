@@ -100,7 +100,7 @@
       "get": {
         "operationId": "getSettings",
         "summary": "Read project registration settings",
-        "description": "Any Project member, or an access key with contacts:read. A missing settings row returns defaults: auto mode, thresholds 0.85 and 0.9, fullName required, shared contacts and gateway-vision.",
+        "description": "Any Project member, or an access key with contacts:read. Defaults: auto mode, thresholds 0.85 and 0.9, fullName required, shared contacts and gateway-vision. Application Vision builds default to review and pin the reader identified by /me.",
         "responses": {
           "200": {
             "description": "Success",
@@ -246,6 +246,7 @@
     "/cards": {
       "post": {
         "operationId": "uploadCard",
+        "parameters": [{ "$ref": "#/components/parameters/FictionalCard" }],
         "summary": "Upload an image of one or more business cards",
         "responses": {
           "202": {
@@ -1012,7 +1013,7 @@
       "post": {
         "operationId": "retryCardOcr",
         "summary": "Retry failed or unavailable OCR",
-        "description": "Card owner or admin. No extractor configured returns 409 ocr_unavailable; a completed or pending card cannot be retried. Resets decision and decisionReason to null, preserving the previous extraction until a new immutable extraction is recorded. Re-enqueues OCR with the caller's fresh Authorization bearer, held only in process memory and consumed when the worker processes the card. If the process restarts or another replica claims the card without that bearer, OCR becomes unavailable without a gateway call; retry this operation to supply a fresh bearer. A gateway 401 remains a failed OCR result with the error OCR gateway rejected the caller (401).",
+        "description": "Card owner or admin. No extractor configured returns 409 ocr_unavailable; a completed or pending card cannot be retried. Resets decision and decisionReason to null, preserving the previous extraction until a new immutable extraction is recorded. A fresh authenticated handoff is held in memory until processing; restart or a claim by another replica requires a new retry. Chat Completions forwards the caller bearer. Application Vision sends the normalized image with the application key only; 401/403 mean unavailable.",
         "responses": {
           "202": {
             "description": "Success",
@@ -1086,6 +1087,7 @@
           }
         },
         "parameters": [
+          { "$ref": "#/components/parameters/FictionalCard" },
           {
             "name": "id",
             "in": "path",
@@ -3039,6 +3041,14 @@
     }
   },
   "components": {
+    "parameters": {
+      "FictionalCard": {
+        "name": "X-Contacts-Fictional-Image",
+        "in": "header",
+        "description": "Required for application Vision builds. The signed-in member confirms a fictional image for this upload or retry and consents to processing abroad by the reader in /me. Use its exact ocr.extractor. Access keys cannot submit these requests.",
+        "schema": { "type": "string", "enum": ["haiku-vision", "nova-vision"] }
+      }
+    },
     "securitySchemes": {
       "bearerAuth": {
         "type": "http",
@@ -3275,7 +3285,7 @@
             "maxLength": 128,
             "pattern": "^[^\\p{Z}\\p{Cc}]*$",
             "default": "",
-            "description": "Project OCR model override. Empty uses CONTACTS_LLM_MODEL, or the gateway default when the release model is also empty. No Unicode whitespace or control characters."
+            "description": "Project OCR model override. Empty uses CONTACTS_LLM_MODEL, or the gateway default when the release model is also empty. No Unicode whitespace or control characters. For application Vision this must be empty and extractorPreference must contain only the reader in /me."
           },
           "extractorPreference": {
             "type": "array",
@@ -3966,7 +3976,7 @@
               },
               "releaseModel": {
                 "type": "string",
-                "description": "Release default from CONTACTS_LLM_MODEL; empty uses the gateway default."
+                "description": "Release default from CONTACTS_LLM_MODEL; empty uses the gateway default. Application Vision pins global.anthropic.claude-haiku-5-5 or global.amazon.nova-2-lite-v1:0 without model discovery."
               },
               "models": {
                 "type": "array",

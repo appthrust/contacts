@@ -32,6 +32,18 @@ const fieldset = (html: string, legend: string) => html.match(new RegExp(`(<fiel
 const tags = (html: string, tag: string, type: string) => html.match(new RegExp(`<${tag}[^>]*type="${type}"[^>]*>`, 'g')) ?? []
 
 describe('registration settings form', () => {
+  test('Nova discloses image transfer and warns on automatic registration without offering a model override', () => {
+    const nova = { ...ocr, extractor: 'nova-vision', model: 'global.amazon.nova-2-lite-v1:0', models: [], local: false, sheetSplit: false }
+    const html = render(<OcrEngineNotice ocr={nova} />)
+    expect(html).toContain('名刺画像を AI Gateway 経由で Nova 2 Lite')
+    const haiku = render(<OcrEngineNotice ocr={{ ...nova, extractor: 'haiku-vision', model: 'global.anthropic.claude-haiku-5-5' }} />)
+    expect(haiku).toContain('名刺画像を AI Gateway 経由で Claude Haiku 5.5')
+    expect(haiku).not.toContain('Nova 2 Lite')
+    expect(html).toContain('国外')
+    const automatic = render(<RegistrationForm stored={DEFAULT_SETTINGS} canEdit ocr={nova} />)
+    expect(automatic).not.toContain('読み取りに使うモデル')
+    expect(automatic).toContain('数値が高くても誤読')
+  })
   test('an admin edits mode, both thresholds, required fields and the private default; save waits for a change', () => {
     const html = form(DEFAULT_SETTINGS)
     expect(html).not.toContain('この設定を変更できるのは名刺の管理者だけです')

@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { Camera, CheckCircle2, Loader2, UploadCloud, XCircle } from 'lucide-react'
 import { useId, useRef, useState, type DragEvent } from 'react'
-import { contactsApi, ContactsApiError, type BusinessCard, type UploadResult } from '../../api/contacts'
+import { contactsApi, ContactsApiError, readerName, type BusinessCard, type UploadResult, type VisionReader } from '../../api/contacts'
 import { invalidateContacts } from '../../api/queries'
 import { useText } from '../../i18n'
 import { dateInputToIso, IMAGE_TYPES, MAX_IMAGE_BYTES, todayInput } from '../../model/contact'
@@ -30,7 +30,7 @@ function localProblem(file: File): ContactsApiError | undefined {
  * into several cards (a sheet) shows them as one group under its row, each
  * card with its own status; `onOpen` opens a card from there.
  */
-export function UploadPanel({ onOpen }: { onOpen?: (card: BusinessCard) => void }) {
+export function UploadPanel({ onOpen, fictional }: { onOpen?: (card: BusinessCard) => void; fictional?: VisionReader }) {
   const { t } = useText()
   const id = useId()
   const client = useQueryClient()
@@ -44,6 +44,7 @@ export function UploadPanel({ onOpen }: { onOpen?: (card: BusinessCard) => void 
   const update = (key: number, change: Partial<Upload>) => setUploads((current) => current.map((upload) => (upload.key === key ? { ...upload, ...change } : upload)))
 
   async function uploadAll(files: File[]) {
+    if (fictional && !window.confirm(t('contacts.scan.confirmFictional', { model: readerName(fictional) }))) return
     const jobs = files.map((file) => ({ file, key: nextKey.current++ }))
     setUploads((current) => [...current, ...jobs.map(({ file, key }): Upload => ({ key, name: file.name, status: 'uploading' }))])
     const exchangedAt = dateInputToIso(day)
@@ -56,7 +57,7 @@ export function UploadPanel({ onOpen }: { onOpen?: (card: BusinessCard) => void 
           continue
         }
         try {
-          const result = await contactsApi.cards.upload({ image: job.file, fileName: job.file.name, exchangedAt, place: place.trim() || undefined })
+          const result = await contactsApi.cards.upload({ image: job.file, fileName: job.file.name, exchangedAt, place: place.trim() || undefined, fictional })
           update(job.key, { status: 'done', result })
           // Each card appears as soon as it is stored; the list then polls its OCR.
           void invalidateContacts(client)

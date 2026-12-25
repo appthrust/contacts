@@ -1,6 +1,6 @@
 import { describe, expect, mock, test } from 'bun:test'
 import { YAML } from 'bun'
-import { catalogContainsRelease, renderEntry, submitEntry } from './publish-entry'
+import { catalogContainsRelease, recordedDigest, renderEntry, submitEntry } from './publish-entry'
 
 const template = await Bun.file(new URL('../catalog/entry.yaml', import.meta.url)).text()
 const digest = `sha256:${'a'.repeat(64)}`
@@ -56,6 +56,73 @@ describe('renderEntry', () => {
   })
 })
 
+describe('pinned Haiku publication', () => {
+  const first = '0.4.0-ink.1'
+  const second = '0.4.0-ink.2'
+  const web = 'platform.appthrust.io/standalone-web-ai-v1'
+  const postgres = 'platform.appthrust.io/project-postgresql-v1'
+  const image = `ghcr.io/appthrust/contacts@${nextDigest}`
+  const prior = renderEntry(template, '0.3.8', digest)
+  type Document = { metadata: { annotations: Record<string, string> }; spec: { versions: typeof prior.versions } }
+
+  test('retains legacy installations and grants only the selected Web and PostgreSQL pins', () => {
+    const entry = renderEntry(template, first, nextDigest, prior)
+    expect(entry.versions.slice(0, -1)).toEqual(prior.versions)
+    expect(entry.versions.at(-1)).toEqual({ name: first, images: { web: image }, default: false, served: true, stream: `candidate-${first}` })
+    const definition = YAML.parse(entry.definitionYAML) as Document
+    expect(definition.spec).toEqual({ ...(YAML.parse(prior.definitionYAML) as Document).spec, versions: entry.versions })
+    expect(JSON.parse(definition.metadata.annotations[web])).toEqual({ [first]: image })
+    expect(JSON.parse(definition.metadata.annotations[postgres])).toEqual({ [first]: { database: { image, minimumLogicalStorageBytes: 1073741824 } } })
+    expect(renderEntry(template, first, nextDigest, entry)).toEqual(entry)
+    const later = renderEntry(template, second, digest, { ...entry, versions: entry.versions.map(({ served, ...v }) => v) })
+    expect(later.versions.filter(v => v.default).map(v => v.name)).toEqual(['0.3.8'])
+    expect(later.versions.slice(0, -1)).toEqual(entry.versions)
+    expect(catalogContainsRelease({ schemaVersion: 1, entries: [later] }, first, nextDigest)).toBeTrue()
+    expect(() => renderEntry(template, first, digest, later)).toThrow('different immutable images')
+  })
+
+  test('refuses altered enrollment, duplicate bindings and an index that disagrees with its document', () => {
+    const entry = renderEntry(template, first, nextDigest, prior)
+    const definition = YAML.parse(entry.definitionYAML) as Document
+    const annotations = definition.metadata.annotations
+    for (const change of [
+      {}, { [web]: annotations[web] },
+      { ...annotations, [web]: `{"${first}":"${image}","${first}":"${image}"}` },
+      { ...annotations, [postgres]: JSON.stringify({ [first]: { database: { image, minimumLogicalStorageBytes: 1 } } }) },
+      { ...annotations, 'platform.appthrust.io/shared-http-v1': JSON.stringify({ [first]: {} }) },
+    ]) {
+      definition.metadata.annotations = change
+      expect(() => renderEntry(template, second, digest, { ...entry, definitionYAML: YAML.stringify(definition) }))
+        .toThrow(/cannot retrofit|invalid platform|Shared HTTP/)
+    }
+    entry.versions.at(-1)!.default = true
+    expect(catalogContainsRelease({ schemaVersion: 1, entries: [entry] }, first, nextDigest)).toBeFalse()
+    expect(() => renderEntry(template, second, digest, entry)).toThrow('catalog and definition disagree')
+  })
+
+  test('recovers the recorded candidate index and rejects a changed Marketplace default', async () => {
+    const entry = renderEntry(template, first, nextDigest, prior)
+    const fetcher = async () => Response.json({ data: [entry] })
+    expect(await recordedDigest(first, 'https://catalog.example', 'test', fetcher)).toBe(nextDigest)
+    expect(await recordedDigest(second, 'https://catalog.example', 'test', fetcher)).toBeNull()
+    entry.versions[0]!.default = true
+    entry.versions[1]!.default = false
+    expect(catalogContainsRelease({ schemaVersion: 1, entries: [entry] }, first, nextDigest)).toBeFalse()
+  })
+
+  test('never sends a stable or malformed release to Cloud before approval', async () => {
+    const fetcher = mock(async () => Response.json({ data: [] }))
+    for (const version of ['0.4.0', '0.4.1', '0.4.0-ink.0', '0.4.0-rc.1', '0.4.0-ink.1.extra', '0.5.0-ink.1']) {
+      await expect(submitEntry(template, version, digest, 'https://catalog.example', 'test', fetcher))
+        .rejects.toThrow('stable publication is blocked')
+    }
+    await expect(submitEntry(template, '0.3.9', digest, 'https://catalog.example', 'test', fetcher)).rejects.toThrow('legacy tags')
+    expect(fetcher).not.toHaveBeenCalled()
+    await expect(submitEntry(template, first, digest, 'https://catalog.example', 'test', fetcher)).rejects.toThrow('existing default')
+    expect(fetcher).toHaveBeenCalledTimes(1)
+  })
+})
+
 test('catalog readback requires the exact slug, version and image digest', () => {
   const entry = renderEntry(template, '0.2.0', digest)
   expect(catalogContainsRelease({ schemaVersion: 1, entries: [entry] }, '0.2.0', digest)).toBe(true)
@@ -66,24 +133,26 @@ test('catalog readback requires the exact slug, version and image digest', () =>
 })
 
 describe('submitEntry', () => {
+  const previous = renderEntry(template, '0.3.8', nextDigest)
+  const candidate = '0.4.0-ink.1'
   for (const [status, state] of [[202, 'queued'], [200, 'snapshot']] as const) {
     test(`returns the ${state} snapshot without polling when publication returns ${status}`, async () => {
       const fetcher = mock(async (url: string, init: RequestInit) => {
         expect(init.headers).toEqual({ authorization: 'Bearer admin-token', 'content-type': 'application/json' })
         if (url.endsWith('/entries')) {
           expect(init.method).toBe('GET')
-          return Response.json({ data: [] })
+          return Response.json({ data: [previous] })
         }
         if (url.endsWith('/entries/contacts')) {
           expect(init.method).toBe('PUT')
-          expect(JSON.parse(init.body as string)).toEqual(renderEntry(template, '0.2.0', digest))
+          expect(JSON.parse(init.body as string)).toEqual(renderEntry(template, candidate, digest, previous))
           return Response.json({})
         }
         expect(url).toBe('https://catalog.example/api/v1/catalog/publish')
         expect(init.method).toBe('POST')
         return Response.json({ id: 'immutable-snapshot', state }, { status })
       })
-      expect(await submitEntry(template, '0.2.0', digest, 'https://catalog.example', 'admin-token', fetcher))
+      expect(await submitEntry(template, candidate, digest, 'https://catalog.example', 'admin-token', fetcher))
         .toEqual({ id: 'immutable-snapshot', state })
       expect(fetcher).toHaveBeenCalledTimes(3)
     })
@@ -99,11 +168,11 @@ describe('submitEntry', () => {
   ] as const) {
     test(`rejects invalid publication response ${status} ${JSON.stringify(publication)}`, async () => {
       const fetcher = mock(async (url: string) => {
-        if (url.endsWith('/entries')) return Response.json({ data: [] })
+        if (url.endsWith('/entries')) return Response.json({ data: [previous] })
         if (url.endsWith('/entries/contacts')) return Response.json({})
         return Response.json(publication, { status })
       })
-      await expect(submitEntry(template, '0.2.0', digest, 'https://catalog.example', 'admin-token', fetcher))
+      await expect(submitEntry(template, candidate, digest, 'https://catalog.example', 'admin-token', fetcher))
         .rejects.toThrow(status === 500 ? 'POST /catalog/publish failed (500)' : 'catalog publish response must contain')
       expect(fetcher).toHaveBeenCalledTimes(3)
     })

@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { useState } from 'react'
-import type { BusinessCard, Contact } from '../../api/contacts'
+import { readerName, visionReader, type BusinessCard, type Contact } from '../../api/contacts'
 import { cardQuery, OCR_POLL_MS } from '../../api/queries'
 import { useText } from '../../i18n'
 import { paths } from '../../routes/paths'
@@ -19,6 +19,7 @@ export function ScanPage({ cardId }: { cardId?: string }) {
   const { t } = useText()
   const { me } = useSession()
   const navigate = useNavigate()
+  const fictional = visionReader(me.ocr.extractor)
   const [saved, setSaved] = useState<Pick<Contact, 'id' | 'fullName'> | null>(null)
   useDocumentTitle(t('contacts.scan.title'))
   const openCard = (id: string | undefined) => void navigate({ to: '/', search: id ? { card: id } : {}, replace: Boolean(cardId) && Boolean(id) })
@@ -28,7 +29,8 @@ export function ScanPage({ cardId }: { cardId?: string }) {
   }
   return (
     <div>
-      <PageHeader title={t('contacts.scan.title')} lead={t('contacts.scan.lead')} />
+      <PageHeader title={t('contacts.scan.title')} lead={t(fictional ? 'contacts.scan.fictional' : 'contacts.scan.lead')} />
+      {fictional && me.ocr.available ? <Notice className="mb-6">{t('contacts.scan.vision', { model: readerName(fictional) })}</Notice> : null}
       {me.ocr.available ? null : (
         <Notice
           tone="warning"
@@ -43,7 +45,7 @@ export function ScanPage({ cardId }: { cardId?: string }) {
           {t('contacts.scan.ocrOffBody')}
         </Notice>
       )}
-      <UploadPanel onOpen={open} />
+      <UploadPanel onOpen={open} fictional={fictional} />
       {saved ? (
         <Notice tone="success" className="mt-6">
           {t('contacts.scan.saved', { name: saved.fullName })}{' '}
@@ -90,6 +92,7 @@ function CardConfirm({ cardId, onConfirmed, onCancel }: { cardId: string; onConf
       key={`${card.data.id}:${card.data.ocrState}:${card.data.decision ?? ''}`}
       card={card.data}
       ocrAvailable={me.ocr.available}
+      fictional={visionReader(me.ocr.extractor)}
       onConfirmed={onConfirmed}
       onCancel={onCancel}
     />

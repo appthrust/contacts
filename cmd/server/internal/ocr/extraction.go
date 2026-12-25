@@ -19,9 +19,8 @@ type Extraction struct {
 	CreatedAt       time.Time          `json:"createdAt"`
 }
 
-// Extractor turns a card image into an Extraction using the caller's bearer.
-// Implementations hold no Project credential (gateway AI5); an empty
-// authorization yields ErrUnavailable without a network call.
+// Extractor requires an authenticated upload or retry. The Chat Completions
+// client forwards the caller's bearer. Responses uses only the application key.
 type Extractor interface {
 	Name() string
 	Extract(ctx context.Context, image []byte, contentType, authorization string) (Extraction, error)

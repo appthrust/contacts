@@ -1,11 +1,15 @@
 # Contacts
 
-Contacts is AppThrust's business-card scanning and shared contacts app. Scan cards,
-let the app register confident reads (or review uncertain ones), and see who in the
-team already knows a person. The Go server in `cmd/server` serves the React SPA,
+Contacts is AppThrust's business-card scanning and shared contacts app.
+For **0.4.0**, install a new pinned instance and use fictional data only.
+Claude Haiku 5.5 is the standard reader. Review each image before saving.
+The Marketplace default stays on 0.3.8; no existing installation is migrated.
+The Go server in `cmd/server` serves the React SPA,
 `/api/contacts/v1/*`, `/config`, and `/launcher` from one origin behind the OIDC
 edge. The SPA uses the session cookie and never handles tokens. PostgreSQL stores
-application data; Directory provides member profiles and AI Gateway provides OCR.
+application data. The standalone release does not install Directory or the
+legacy gateway. Multi-card splitting and Directory links below refer to the
+legacy installation.
 
 The app is released independently of the platform. Source was imported from
 `appthrust/platform` commit `27347914ee15817f27a42055160b42506edc73e6`, paths
@@ -29,7 +33,7 @@ The original design and API contract are in
 
 Use Go 1.26 or newer and Bun 1.4.1. The public Go SDK is
 [`github.com/appthrust/appserver-go`](https://github.com/appthrust/appserver-go)
-`v0.2.0`; there are no platform module dependencies or local replacements.
+`v0.7.2`; there are no platform module dependencies or local replacements.
 
 ```sh
 go build ./... && go test ./...
@@ -70,7 +74,7 @@ settings, and `CONTACTS_DATABASE_URL` (or `DATABASE_URL`) for a real integration
 Gateway. `CONTACTS_PUBLIC_URL` must be an HTTPS origin. The listen default is
 `:8080`; `--static-dir` or `CONTACTS_STATIC_DIR` overrides `/srv/contacts`.
 
-The image remains `gcr.io/distroless/static:nonroot`, runs as user `65532`, exposes
+The default image remains `gcr.io/distroless/static:nonroot`, runs as user `65532`, exposes
 `8080`, serves the SPA from `/srv/contacts`, and starts `/contacts-server`.
 OCR is a Go client of AI Gateway, not a dependency on a native OCR executable.
 One card is read at a time. A read may take up to 330 seconds, just above the 300
@@ -78,6 +82,37 @@ seconds AI Gateway and the in-Project model servers allow one completion, so a
 CPU-only model such as `llm` (`gemma3:4b`, about 160 seconds per card on 2 CPUs)
 finishes instead of failing with `context deadline exceeded`. Cards uploaded
 meanwhile stay `pending` and are read in order.
+
+### Application Vision (fictional cards only)
+
+The default Docker target `haiku-vision` uses `global.anthropic.claude-haiku-5-5`.
+For a local build use the same package secret as below. `nova-vision` selects
+Nova 2 Lite for comparisons. The `contacts` target and unmodified `go run`
+use the legacy Chat Completions client.
+
+In Marketplace select **Contacts → 0.4.0 → pinned** for a new installation
+on the shared runtime. Use production, a fresh Project PostgreSQL database
+and authenticated access. In the Web component's Connections tab select AI
+Gateway and enable `global.anthropic.claude-haiku-5-5`. The installation
+and both policy layers must explicitly allow that profile. Installing the
+app does not grant Bedrock access. The connection supplies
+`OPENAI_BASE_URL`, `OPENAI_API_KEY` and TLS trust. This build never uses
+`CONTACTS_LLM_URL`, model overrides, model discovery or sheet splitting.
+
+Upload one fictional card per image. On each upload or retry, a signed-in
+member must confirm that the entire image is fictional and may be sent abroad
+by the displayed reader (set `X-Contacts-Fictional-Image` to the current
+`ocr.extractor` from `/me`). This is not a PII detector. Never use
+real cards. Contacts sends the normalized JPEG to the Project gateway's
+`/v1/responses` with `store: false`. Contacts still stores the card and its
+extractions. Without a connection, with reading off, for WebP/HEIC or for
+normalized images over 2 MiB, enter the details by hand.
+
+Review is the default: compare the proposed fields with the image and correct
+misread names or departments before saving. An administrator can explicitly
+enable automatic registration. Confidence scores are model estimates, not
+verified accuracy. Missing scores, low confidence or ambiguous matches need
+review even if the email is an exact match.
 
 ### Mock behavior
 
@@ -135,18 +170,18 @@ schema creation. Publisher tests use mocked HTTP and no live service.
 from the read-only `appthrust-ink-pmc001` Contacts ApplicationStackDefinition. Its
 compatibility floor is `0.1.0`, retaining the original immutable
 `ghcr.io/appthrust/platform/contacts@sha256:ee76d16fc359a16fc46be2e5f08e1b94c0dfe3b6f2ca624154158dd301e76002`
-image. The next release is **`0.2.0`**, stream **`0.2`**. No placeholder image for
-that release is committed.
+image. The published catalog carries the rest of the immutable version history.
 
 When a release is authorized, push a `v<semver>` tag. The publisher workflow:
 
-1. Builds Linux amd64 and arm64 together with one `docker buildx build` invocation
-   on `ubuntu-24.04`, pushes `ghcr.io/appthrust/contacts:<semver>`, resolves the
-   immutable image-index digest, and signs it with Cosign keyless signing.
-2. Reads the existing Cloud catalog entry and merges its version history with the
-   committed floor. New versions use `ghcr.io/appthrust/contacts@sha256:<digest>`;
-   only the new version is default and previous versions remain served. Images
-   are immutable: an existing version cannot be assigned a different digest.
+1. Builds a `0.4.0-ink.N` candidate for Linux amd64 and arm64 and signs
+   its image index. After acceptance, record its exact version and digest in
+   the publisher. The stable tag verifies the candidate signature and signed
+   catalog before signing the same index, without rebuilding it.
+2. Preserves the existing default and prior versions. Publishes each candidate
+   in `candidate-<version>` and its approved release in `pinned-<version>`.
+   The signed standalone Web and Project PostgreSQL declarations both pin
+   the Web digest. Previous versions retain their dependencies and streams.
 3. PUTs `/api/v1/catalog/entries/contacts` and POSTs `/api/v1/catalog/publish`.
    HTTP 202 `{id, state: "queued"}` means Cloud dispatched publication; HTTP 200
    `{id, state: "snapshot"}` causes the workflow to mint a Cloud-scoped GitHub App
@@ -168,14 +203,13 @@ must be public after the first release.
 The publisher CLI is:
 
 ```sh
-bun hack/publish-entry.ts submit --version 0.2.0 --digest sha256:<image-index-digest>
-bun hack/publish-entry.ts await --version 0.2.0 --digest sha256:<image-index-digest>
+bun hack/publish-entry.ts submit --version 0.4.0-ink.1 --digest sha256:<image-index-digest>
+bun hack/publish-entry.ts await --version 0.4.0 --digest sha256:<image-index-digest>
 ```
 
-`await` uses ORAS and Cosign; it needs no Cloud admin token. Existing installations
-must explicitly update to the new version with `replaceRepository: true` to
-switch away from `ghcr.io/appthrust/platform/contacts`. Afterwards `follow` tracks
-the selected stream. `/releasez` reports catalog-rendered
+`await` uses ORAS and Cosign; it needs no Cloud admin token. `follow` and
+in-place upgrades from legacy installations are not supported for 0.4.0.
+`/releasez` reports catalog-rendered
 `CONTACTS_RELEASE_VERSION` and `CONTACTS_ARTIFACT_DIGEST`.
 
 Migration authority:

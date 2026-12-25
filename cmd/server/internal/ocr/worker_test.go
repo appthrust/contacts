@@ -58,6 +58,8 @@ type fakeStore struct {
 	invalidContext bool
 }
 
+func (s *fakeStore) VisionEnabled(context.Context) (bool, error) { return true, nil }
+
 func (s *fakeStore) ClaimPendingCards(ctx context.Context, limit int, _ time.Duration) ([]Card, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

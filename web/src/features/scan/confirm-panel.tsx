@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Building2, Link2, Loader2, RotateCw, UserPlus, Users } from 'lucide-react'
 import { useState } from 'react'
-import { contactsApi, type BusinessCard, type Contact, type ConfirmInput, type ContactSummary } from '../../api/contacts'
+import { contactsApi, readerName, type BusinessCard, type Contact, type ConfirmInput, type ContactSummary, type VisionReader } from '../../api/contacts'
 import { contactQuery, contactSearchQuery, invalidateContacts } from '../../api/queries'
 import { useText } from '../../i18n'
 import { confirmCreateBody, formFromOcr, formProblems, LOW_CONFIDENCE, type ContactForm } from '../../model/contact'
@@ -25,12 +25,14 @@ import { SheetLink } from './sheet'
 export function ConfirmPanel({
   card,
   ocrAvailable,
+  fictional,
   onConfirmed,
   onCancel,
 }: {
   card: BusinessCard
   /** `me.ocr.available`: whether this Project has a gateway at all. */
   ocrAvailable: boolean
+  fictional?: VisionReader
   onConfirmed: (contact: Contact) => void
   onCancel: () => void
 }) {
@@ -49,7 +51,7 @@ export function ConfirmPanel({
       await invalidateContacts(client)
     },
   })
-  const retry = useMutation({ mutationFn: () => contactsApi.cards.retryOcr(card.id), onSuccess: () => invalidateContacts(client) })
+  const retry = useMutation({ mutationFn: () => contactsApi.cards.retryOcr(card.id, fictional), onSuccess: () => invalidateContacts(client) })
 
   const create = () => {
     setAttempted(true)
@@ -74,7 +76,9 @@ export function ConfirmPanel({
         <OcrNotice card={card} ocrAvailable={ocrAvailable} />
         {canRetry ? (
           <div>
-            <Button size="sm" icon={<RotateCw />} loading={retry.isPending} onClick={() => retry.mutate()}>
+            <Button size="sm" icon={<RotateCw />} loading={retry.isPending} onClick={() => {
+              if (!fictional || window.confirm(t('contacts.scan.confirmFictional', { model: readerName(fictional) }))) retry.mutate()
+            }}>
               {t('contacts.ocr.retry')}
             </Button>
             {retry.isError ? <ActionError error={retry.error} className="mt-2" /> : null}

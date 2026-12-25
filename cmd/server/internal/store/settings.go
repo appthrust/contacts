@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -8,6 +9,16 @@ import (
 	"github.com/appthrust/appserver-go/appserver/httpx"
 	"github.com/appthrust/contacts/cmd/server/internal/domain"
 )
+
+func (s *Store) VisionEnabled(ctx context.Context) (bool, error) {
+	var enabled bool
+	err := s.Do(ctx, false, func(tx *Tx) error {
+		settings, err := tx.Settings()
+		enabled = settings.Mode == "auto" || settings.Mode == "review"
+		return err
+	})
+	return enabled, err
+}
 
 func (t *Tx) Settings() (domain.RegistrationSettings, error) {
 	s := domain.DefaultRegistrationSettings()

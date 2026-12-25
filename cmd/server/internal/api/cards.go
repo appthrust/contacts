@@ -37,7 +37,26 @@ type ocrQueue interface {
 func imageTooLarge() error {
 	return httpx.Fail(413, "image_too_large", "The image must be at most 5 MiB")
 }
+
+// Require a fresh member confirmation for both new images and saved cards.
+// A key with contacts:write does not authorize external image processing.
+func (a *API) requireFictionalCard(s *request) error {
+	if ocr.VisionModel(a.options.OCR.Extractor) == "" {
+		return nil
+	}
+	if s.key {
+		return httpx.Forbidden()
+	}
+	if s.r.Header.Get("X-Contacts-Fictional-Image") != a.options.OCR.Extractor {
+		return httpx.Invalid("Confirm this fictional image for the selected reader")
+	}
+	return nil
+}
+
 func (a *API) upload(s *request) (any, int, error) {
+	if err := a.requireFictionalCard(s); err != nil {
+		return nil, 0, err
+	}
 	// Bound both the complete multipart body and the image. Metadata gets a
 	// separate small allowance; parsing never spills unbounded data to disk.
 	s.r.Body = http.MaxBytesReader(s.w, s.r.Body, maxImageBytes+(64<<10))
@@ -185,6 +204,9 @@ func (a *API) confirm(s *request) (any, int, error) {
 	return contact, 200, err
 }
 func (a *API) retryOCR(s *request) (any, int, error) {
+	if err := a.requireFictionalCard(s); err != nil {
+		return nil, 0, err
+	}
 	if !a.options.OCR.Available {
 		return nil, 0, httpx.Fail(409, "ocr_unavailable", "OCR is not available; enter the card details manually")
 	}

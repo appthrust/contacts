@@ -7,8 +7,50 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/appthrust/contacts/cmd/server/internal/ocr"
 	"github.com/stretchr/testify/require"
 )
+
+func TestReaderBuildIsolation(t *testing.T) {
+	original := visionBuild
+	t.Cleanup(func() { visionBuild = original })
+	visionBuild = ocr.EngineNovaVision
+	t.Setenv("CONTACTS_LLM_URL", "https://vision.example.test")
+	t.Setenv("OPENAI_BASE_URL", "https://ai-gateway.aigw-pj-test.svc:9443/v1")
+	t.Setenv("OPENAI_API_KEY", "test-app")
+	t.Setenv("PLATFORM_OIDC_ISSUER", "")
+	_, err := configureReader("pj-test", nil)
+	require.Error(t, err)
+	t.Setenv("PLATFORM_OIDC_ISSUER", "https://issuer.example.test")
+	reader, err := configureReader("pj-test", nil)
+	require.NoError(t, err)
+	require.Equal(t, ocr.EngineNovaVision, reader.extractor.Name())
+	require.True(t, reader.info.Available)
+	require.Nil(t, reader.info.Probe)
+	require.Nil(t, reader.splitter)
+	visionBuild = ocr.EngineHaikuVision
+	reader, err = configureReader("pj-test", nil)
+	require.NoError(t, err)
+	require.Equal(t, ocr.EngineHaikuVision, reader.extractor.Name())
+	require.Equal(t, ocr.HaikuModel, reader.info.ReleaseModel)
+	require.Nil(t, reader.splitter)
+	t.Setenv("OPENAI_BASE_URL", "")
+	t.Setenv("OPENAI_API_KEY", "")
+	reader, err = configureReader("pj-test", nil)
+	require.NoError(t, err)
+	require.False(t, reader.info.Available)
+	require.Equal(t, ocr.EngineHaikuVision, reader.info.Extractor)
+	require.Nil(t, reader.extractor)
+	require.Nil(t, reader.splitter)
+	visionBuild = "invalid"
+	_, err = configureReader("pj-test", nil)
+	require.Error(t, err)
+	visionBuild = ""
+	reader, err = configureReader("pj-test", nil)
+	require.NoError(t, err)
+	require.Equal(t, ocr.EngineGatewayVision, reader.extractor.Name())
+	require.NotNil(t, reader.splitter)
+}
 
 func TestConfigValidation(t *testing.T) {
 	t.Setenv("PLATFORM_OIDC_ISSUER", "")

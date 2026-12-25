@@ -53,6 +53,25 @@ func TestDecide(t *testing.T) {
 	}
 }
 
+func TestNovaReviewedBeforeEmailLink(t *testing.T) {
+	s := Defaults()
+	x := ocr.Extraction{Engine: ocr.EngineNovaVision, Fields: ocr.Fields{FullName: "Sample"}, Overall: .99}
+	require.Equal(t, Decision{Kind: NeedsReview, Reason: "policy"}, Decide(s, x, resolve.Resolution{}))
+	s = ForEngine(s, x.Engine)
+	s.Mode = ModeAuto
+	require.Equal(t, ModeReview, ForEngine(s, ocr.EngineHaikuVision).Mode)
+	x.Overall = .87
+	r := resolve.Resolution{Contacts: []resolve.Candidate{{ContactID: "existing", Score: 1, Reason: "email"}}}
+	require.Equal(t, Decision{Kind: NeedsReview, Reason: "low_confidence"}, Decide(s, x, r))
+	x.Overall = .95
+	require.Equal(t, Decision{Kind: AutoLinked, ContactID: "existing"}, Decide(s, x, r))
+	r.Contacts = append(r.Contacts, resolve.Candidate{ContactID: "second", Score: 1, Reason: "email"})
+	require.Equal(t, Decision{Kind: NeedsReview, Reason: "ambiguous_match"}, Decide(s, x, r))
+	s.RequiredFields = nil
+	x.Fields.FullName = ""
+	require.Equal(t, Decision{Kind: NeedsReview, Reason: "missing_field:fullName"}, Decide(s, x, r))
+}
+
 func TestValidateSettings(t *testing.T) {
 	require.NoError(t, Validate(Defaults()))
 	for _, tc := range []struct {

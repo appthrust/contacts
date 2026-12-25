@@ -23,6 +23,7 @@ type Card struct {
 // hand the card out again so interrupted processing or failed terminal writes
 // can be recovered.
 type Store interface {
+	VisionEnabled(context.Context) (bool, error)
 	ClaimPendingCards(ctx context.Context, limit int, lease time.Duration) ([]Card, error)
 	RecordExtraction(ctx context.Context, cardID string, x Extraction) (Extraction, error)
 	FailCard(ctx context.Context, id string, reason string) error
@@ -215,6 +216,14 @@ func (w *Worker) extractCard(ctx context.Context, card Card, authorization strin
 	extractor := Select(preference, w.extractors)
 	if extractor == nil {
 		return Extraction{}, ErrUnavailable
+	}
+	if VisionModel(extractor.Name()) != "" {
+		// A queued upload can outlive a settings change on any replica.
+		// Recheck the database before each new external read, not just at enqueue.
+		enabled, err := w.store.VisionEnabled(ctx)
+		if err != nil || !enabled {
+			return Extraction{}, ErrUnavailable
+		}
 	}
 	x, err = extractor.Extract(ctx, card.Image, card.ContentType, authorization)
 	if err == nil {

@@ -4,6 +4,22 @@ import { defineDashboardMessages } from '@appthrust/platform-dashboard-i18n'
 
 export const scanMessages = defineDashboardMessages({
   'contacts.scan.title': { defaultMessage: 'Scan business cards', translations: { ja: '名刺を取り込む' } },
+  'contacts.scan.fictional': {
+    defaultMessage: 'Fictional cards only. Use one card per image. Automatic reading supports JPEG and PNG; enter other formats by hand.',
+    translations: { ja: '架空の名刺だけを、画像1枚につき1人分ずつ取り込んでください。JPEG・PNG は自動読み取りに対応し、ほかの形式は手入力です。' },
+  },
+  'contacts.scan.vision': {
+    defaultMessage: 'When reading is enabled, Contacts sends the card image to {model} through AI Gateway. Images may be processed abroad. Check names and departments against the original.',
+    translations: { ja: '読み取り時は名刺画像を AI Gateway 経由で {model} に送ります。画像は国外で処理される場合があります。氏名や部署名を原本と照合してください。' },
+  },
+  'contacts.scan.visionAuto': {
+    defaultMessage: 'Automatic registration relies on the model’s own confidence scores. It can misread a card even at high confidence. Choose review to check each card before saving.',
+    translations: { ja: '自動登録には AI が自己評価した確かさを使います。数値が高くても誤読することがあります。保存前に照合するには「確認してから」を選んでください。' },
+  },
+  'contacts.scan.confirmFictional': {
+    defaultMessage: 'Do all images show only fictional data, including the background? When reading is enabled, the images go to {model} and may be processed abroad. Continue?',
+    translations: { ja: '背景を含め、すべて架空の情報だけですか？ 読み取り時は画像を {model} に送り、国外で処理される場合があります。続けますか？' },
+  },
   'contacts.scan.lead': {
     defaultMessage: 'Take a photo or drop images. Each card is read and registered for you; only the ones the app is unsure about wait for you here.',
     translations: { ja: '名刺を撮影するか画像をドロップしてください。読み取った名刺は自動で登録し、迷ったものだけここで確認をお願いします。' },

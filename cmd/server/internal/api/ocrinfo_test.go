@@ -14,6 +14,37 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestNovaCardConsentAndSettings(t *testing.T) {
+	h := newHarness(t, nil)
+	h.handler.(*API).options.OCR = OCRInfo{Extractor: ocr.EngineNovaVision, ReleaseModel: ocr.NovaModel}
+	me := call[meResponse](h, "owner", "GET", "/me", nil, 200)
+	require.Equal(t, ocr.EngineNovaVision, me.OCR.Extractor)
+	require.False(t, me.OCR.Available)
+	require.False(t, me.OCR.SheetSplit)
+	require.Empty(t, me.OCR.Models)
+	require.Equal(t, ocr.NovaModel, me.OCR.Model)
+	for _, path := range []string{"/cards", "/cards/id/ocr"} {
+		require.Equal(t, 401, h.request("", "POST", path, nil, "", 0).Code)
+		require.Equal(t, 400, h.request("owner", "POST", path, nil, "", 0).Code)
+	}
+	settings := call[map[string]any](h, "admin", "GET", "/settings", nil, 200)
+	require.Equal(t, "review", settings["mode"])
+	require.Equal(t, []any{ocr.EngineNovaVision}, settings["extractorPreference"])
+	call[map[string]any](h, "admin", "PUT", "/settings", settings, 200)
+	settings["ocrModel"] = "vision"
+	call[httpx.Error](h, "admin", "PUT", "/settings", settings, 400)
+	auth, sign := assertionIdentity(t)
+	handler := New(h.db, auth, nil, nil, Options{ProjectID: "pj-test", OCR: OCRInfo{Extractor: ocr.EngineNovaVision, Available: true}})
+	for _, path := range []string{"/cards", "/cards/id/ocr"} {
+		r := httptest.NewRequest("POST", "/api/contacts/v1"+path, nil)
+		r.Header.Set("Authorization", sign("pj-test", "contacts:write"))
+		r.Header.Set("X-Contacts-Fictional-Image", ocr.EngineNovaVision)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		require.Equal(t, 403, w.Code, w.Body.String())
+	}
+}
+
 func TestOCRLocalProbeModelSelection(t *testing.T) {
 	for _, tc := range []struct {
 		name, model, body string

@@ -3,7 +3,9 @@ locales:
     title: Contacts
     tagline: Scan business cards into shared contacts and see who on the team already knows whom.
     overview: |
-      Contacts turns the business cards your team collects into one shared contact list. Each card is read automatically, filed under the right person and company, and recorded as an encounter, so anyone in the Project can see who has already met someone before reaching out.
+      The optional pinned 0.4.0 series is for fictional cards only. It uses Claude Haiku 5.5 through the shared AI Gateway. Images may be processed abroad. Sign in, connect the approved model, upload one card per image and review the result before saving. Without a connection, enter details manually. This version requires a new installation; it does not install Directory or the legacy gateway.
+
+      The default 0.3.8 version and its screenshots below describe the existing experience. Contacts brings your team's business cards into one shared contact list and records who has met each person.
 
       After a meeting, take a photo of the cards or drop the images, and add the date and place you met. A photo of several cards laid out together is split into one card per person. Cards read with enough confidence are registered right away and can still be undone. Only cards with a missing field, an uncertain reading or a possible match with someone already in contacts wait for review, next to the original image, where you link them to an existing contact or create a new one.
 
@@ -14,7 +16,9 @@ locales:
     title: 名刺・連絡先
     tagline: 名刺を撮るだけでチームの連絡先になり、その人と誰が面識があるかがすぐに分かります。
     overview: |
-      Contacts は、チームが受け取った名刺をひとつの共有連絡先にまとめるアプリです。名刺は自動で読み取られ、人と会社ごとに整理され、誰が会ったかも記録されます。連絡を取る前に、社内ですでに面識のある人を Project のメンバーなら誰でも確かめられます。
+      版を指定して新規に設置する 0.4.0 系は、架空の名刺専用です。ログイン後、共有 AI Gateway で Claude Haiku 5.5 に接続し、画像1枚につき1人分を取り込みます。画像は国外で処理される場合があります。標準では保存前に内容を確認します。未接続時は手入力です。Directory と旧 AI Gateway は自動設置しません。
+
+      以下は既定版 0.3.8 の機能と画面です。Contacts はチームの名刺を共有の連絡先にまとめ、誰が誰と面識を持つかを記録します。
 
       打ち合わせのあとは、名刺を撮影するか画像をドロップして、交換した日と場所を添えます。複数の名刺を並べて撮った画像は、1 人ずつの名刺に切り分けられます。確かに読み取れた名刺はそのまま登録され、あとから取り消すこともできます。項目が欠けている、読み取りに自信がない、登録済みの人と同じかもしれない、といった名刺だけが確認待ちになり、元の画像と見比べながら登録済みの人に紐づけるか、新しい連絡先として登録します。
 

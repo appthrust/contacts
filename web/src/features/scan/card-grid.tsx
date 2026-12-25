@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient, useSuspenseInfiniteQuery } from '@tanstack/react-query'
 import { ChevronDown, IdCard, Keyboard, RotateCw, Undo2 } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
-import { contactsApi, type BusinessCard } from '../../api/contacts'
+import { contactsApi, readerName, visionReader, type BusinessCard } from '../../api/contacts'
 import { invalidateContacts, myCardsQuery } from '../../api/queries'
 import { useText } from '../../i18n'
 import { cardName, groupSheetRuns } from '../../model/contact'
@@ -80,7 +80,8 @@ function CardTile({ card, onOpen, onUnlinked }: { card: BusinessCard; onOpen: ()
   const { me } = useSession()
   const client = useQueryClient()
   const [undoing, setUndoing] = useState(false)
-  const retry = useMutation({ mutationFn: () => contactsApi.cards.retryOcr(card.id), onSuccess: () => invalidateContacts(client) })
+  const fictional = visionReader(me.ocr.extractor)
+  const retry = useMutation({ mutationFn: () => contactsApi.cards.retryOcr(card.id, fictional), onSuccess: () => invalidateContacts(client) })
   const unlink = useMutation({
     mutationFn: () => contactsApi.cards.unlink(card.id),
     onSuccess: async () => {
@@ -139,7 +140,9 @@ function CardTile({ card, onOpen, onUnlinked }: { card: BusinessCard; onOpen: ()
             </Button>
           ) : null}
           {status.kind === 'failed' && me.ocr.available ? (
-            <Button size="sm" icon={<RotateCw />} loading={retry.isPending} onClick={() => retry.mutate()}>
+            <Button size="sm" icon={<RotateCw />} loading={retry.isPending} onClick={() => {
+              if (!fictional || window.confirm(t('contacts.scan.confirmFictional', { model: readerName(fictional) }))) retry.mutate()
+            }}>
               {t('contacts.ocr.retry')}
             </Button>
           ) : null}

@@ -189,7 +189,15 @@ func (a *API) route(pattern string, mutation, needsRoles bool, fn endpoint) {
 				}
 			}
 			body, status, err = fn(s)
-			if err == nil && a.options.OCRQueue != nil {
+			if err == nil && a.options.OCRQueue != nil && len(s.ocrCardIDs) > 0 {
+				if ocr.VisionModel(a.options.OCR.Extractor) != "" {
+					settings, err := tx.Settings()
+					if err != nil || settings.Mode == registration.ModeOff || !a.options.OCR.Available {
+						// With no handoff the worker marks the card unavailable
+						// for manual entry, without OCR or a gateway request.
+						return err
+					}
+				}
 				// Hand over the credential before this transaction commits. Writes
 				// are serialized, so a worker claim that queued behind this request
 				// runs the instant it commits and would find the card with no

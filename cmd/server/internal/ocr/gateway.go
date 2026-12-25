@@ -220,13 +220,18 @@ func (r *gatewayExtractor) complete(ctx context.Context, input map[string]any, a
 	if len(response.Choices) == 0 {
 		return "", "", errors.New("OCR response has no choices")
 	}
-	content = strings.TrimSpace(response.Choices[0].Message.Content)
+	return stripJSONFence(response.Choices[0].Message.Content), response.Model, nil
+}
+
+// Both Vision gateways can wrap the JSON in a Markdown code block.
+func stripJSONFence(content string) string {
+	content = strings.TrimSpace(content)
 	if strings.HasPrefix(content, "```") && strings.HasSuffix(content, "```") {
 		if opening, rest, ok := strings.Cut(content, "\n"); ok && (strings.TrimSpace(opening) == "```" || strings.EqualFold(strings.TrimSpace(opening), "```json")) {
 			content = strings.TrimSpace(strings.TrimSuffix(rest, "```"))
 		}
 	}
-	return content, response.Model, nil
+	return content
 }
 
 func cleanValues(values []string) []string {

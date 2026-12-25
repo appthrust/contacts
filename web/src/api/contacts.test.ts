@@ -37,6 +37,19 @@ beforeEach(async () => {
 })
 
 describe('contacts API client', () => {
+  test('fictional data confirmation is per upload and per retry, never a persistent header', async () => {
+    const headers: Headers[] = []
+    const api = createContactsApi(async (_, init) => {
+      headers.push(new Headers(init.headers))
+      return Response.json({})
+    })
+    const image = new Blob(['fixture'])
+    await api.cards.upload({ image, fictional: 'haiku-vision' })
+    await api.cards.retryOcr('one', 'nova-vision')
+    await api.cards.upload({ image })
+    await api.cards.retryOcr('two')
+    expect(headers.map((h) => h.get('X-Contacts-Fictional-Image'))).toEqual(['haiku-vision', 'nova-vision', null, null])
+  })
   test('reads go to same-origin /api/contacts/v1 (config to /config) without any token, with only the set parameters', async () => {
     const { api, calls } = mockApi()
     await api.config()

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net/http"
 	"os"
 	"strings"
 	"time"
@@ -26,6 +27,48 @@ const storeOpenTimeout = 30 * time.Second
 const ocrPerCard = 330 * time.Second
 
 var storeRetryInitial = time.Second
+
+// Disconnecting the Virtual Key must not switch to the caller's gateway.
+var visionBuild string
+
+type cardReader struct {
+	extractor ocr.Extractor
+	splitter  ocr.Splitter
+	info      api.OCRInfo
+	model     *ocr.ModelSelector
+}
+
+func configureReader(projectID string, client *http.Client) (cardReader, error) {
+	var reader cardReader
+	if visionBuild != "" {
+		if strings.TrimSpace(os.Getenv("PLATFORM_OIDC_ISSUER")) == "" {
+			return reader, errors.New("application Vision requires OIDC login")
+		}
+		extractor, err := ocr.NewVisionExtractor(visionBuild, projectID, os.Getenv("OPENAI_BASE_URL"), os.Getenv("OPENAI_API_KEY"), nil)
+		if err != nil {
+			return reader, err
+		}
+		reader.extractor = extractor
+		reader.info = api.OCRInfo{Available: extractor != nil, Extractor: visionBuild, ReleaseModel: ocr.VisionModel(visionBuild)}
+		return reader, nil
+	}
+	origin, releaseModel := os.Getenv("CONTACTS_LLM_URL"), os.Getenv("CONTACTS_LLM_MODEL")
+	reader.model = ocr.NewModelSelector(releaseModel)
+	extractor, err := ocr.NewGatewayExtractor(origin, reader.model, client)
+	if err != nil {
+		return reader, err
+	}
+	reader.extractor = extractor
+	reader.splitter, err = ocr.NewGatewaySplitter(origin, reader.model, client)
+	reader.info = api.OCRInfo{
+		Available: extractor != nil, ReleaseModel: releaseModel, SheetSplit: reader.splitter != nil,
+		Probe: api.NewOCRLocalProbe(origin, reader.model.Current, client),
+	}
+	if extractor != nil {
+		reader.info.Extractor = extractor.Name()
+	}
+	return reader, err
+}
 
 type runningStore struct {
 	*store.Store
@@ -55,16 +98,13 @@ func contactsHandler(upstreamURL, projectID string) (*pending.Handler, func(), e
 			return nil, nil, errors.New("CONTACTS_DIRECTORY_URL must be an HTTP or HTTPS origin")
 		}
 	}
-	releaseModel := os.Getenv("CONTACTS_LLM_MODEL")
-	model := ocr.NewModelSelector(releaseModel)
-	gateway, err := ocr.NewGatewayExtractor(os.Getenv("CONTACTS_LLM_URL"), model, auth.HTTPClient())
+	reader, err := configureReader(projectID, auth.HTTPClient())
 	if err != nil {
 		return nil, nil, err
 	}
-	splitter, _ := ocr.NewGatewaySplitter(os.Getenv("CONTACTS_LLM_URL"), model, auth.HTTPClient())
-	extractors := []ocr.Extractor{}
-	if gateway != nil {
-		extractors = append(extractors, gateway)
+	var extractors []ocr.Extractor
+	if reader.extractor != nil {
+		extractors = []ocr.Extractor{reader.extractor}
 	}
 	platform := platformclient.New(upstreamURL, projectID, platformclient.WithHTTPClient(auth.HTTPClient()))
 	links := link.NewClient(link.NewResolver(platform, "contacts", os.LookupEnv, map[string]link.Required{"directory": {URLEnv: "CONTACTS_DIRECTORY_URL", PublicURLEnv: "CONTACTS_DIRECTORY_PUBLIC_URL"}}), nil)
@@ -101,28 +141,20 @@ func contactsHandler(upstreamURL, projectID string) (*pending.Handler, func(), e
 			_ = database.Close()
 			return nil, err
 		}
-		model.Set(settings.OCRModel)
-		worker.SetPreference(settings.ExtractorPreference)
+		applySettings := func(s registration.Settings) {
+			if reader.model != nil {
+				reader.model.Set(s.OCRModel)
+				worker.SetPreference(s.ExtractorPreference)
+			}
+		}
+		applySettings(settings)
 		workerCtx, stopWorker := context.WithCancel(lifetime)
 		done := make(chan struct{})
 		go func() { defer close(done); worker.Run(workerCtx) }()
-		extractorName := ""
-		if gateway != nil {
-			extractorName = gateway.Name()
-		}
 		contacts.Swap(api.New(database, auth, platform, links, api.Options{
 			ProjectID: projectID, DirectoryPublicURL: os.Getenv("CONTACTS_DIRECTORY_PUBLIC_URL"),
-			OCR: api.OCRInfo{
-				Available: gateway != nil, Extractor: extractorName, ReleaseModel: releaseModel,
-				Probe:      api.NewOCRLocalProbe(os.Getenv("CONTACTS_LLM_URL"), model.Current, auth.HTTPClient()),
-				SheetSplit: splitter != nil,
-			},
-			OCRQueue: worker,
-			Splitter: splitter,
-			OnSettingsChanged: func(s registration.Settings) {
-				model.Set(s.OCRModel)
-				worker.SetPreference(s.ExtractorPreference)
-			},
+			OCR: reader.info, OCRQueue: worker, Splitter: reader.splitter,
+			OnSettingsChanged: applySettings,
 		}))
 		return &runningStore{Store: database, cancel: stopWorker, done: done}, nil
 	})

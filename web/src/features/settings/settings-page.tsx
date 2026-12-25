@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Download, Save, ScanLine, ShieldCheck } from 'lucide-react'
 import { useId, useState, type ReactNode } from 'react'
-import { contactsApi, exportUrl, isContactsError, type Me, type RegistrationMode, type Settings } from '../../api/contacts'
+import { contactsApi, exportUrl, isContactsError, readerName, visionReader, type Me, type RegistrationMode, type Settings } from '../../api/contacts'
 import { meQuery, settingsQuery } from '../../api/queries'
 import type { MessageId } from '../../copy'
 import { useText } from '../../i18n'
@@ -47,7 +47,7 @@ export function SettingsPage() {
         <div className="flex gap-3 rounded-lg border border-line bg-white px-4 py-3 text-sm text-stone-700">
           <ShieldCheck aria-hidden className="mt-0.5 size-4 shrink-0 text-accent" />
           <div className="grid gap-1.5">
-            <p>{t('contacts.settings.privacyGateway')}</p>
+            <p>{t(visionReader(me.ocr.extractor) ? 'contacts.scan.fictional' : 'contacts.settings.privacyGateway')}</p>
             <p>{t('contacts.settings.privacyStorage')}</p>
             <p>{t('contacts.settings.privacyVisibility')}</p>
           </div>
@@ -109,6 +109,10 @@ function EngineNotice({ ocr }: { ocr: Me['ocr'] }) {
         {t('contacts.settings.ocrOffBody')}
       </Notice>
     )
+  }
+  const reader = visionReader(ocr.extractor)
+  if (reader) {
+    return <Notice title={ocr.model}>{t('contacts.scan.vision', { model: readerName(reader) })}</Notice>
   }
   const engine = ocr.extractor
     ? ocr.model
@@ -193,17 +197,20 @@ export function RegistrationForm({ stored, canEdit, ocr }: { stored: Settings; c
       className="grid gap-5 rounded-lg border border-line bg-white px-4 py-4 sm:px-5"
     >
       {canEdit ? null : <Notice>{t('contacts.settings.adminOnly')}</Notice>}
-      <Field id={`${id}-ocr-model`} label={t('contacts.settings.ocrModel')}>
-        <Select id={`${id}-ocr-model`} value={form.ocrModel} disabled={locked} onChange={(event) => change({ ...form, ocrModel: event.target.value })}>
-          <option value="">{t('contacts.settings.releaseModel', { model: ocr.releaseModel || t('contacts.settings.gatewayDefault') })}</option>
-          {form.ocrModel && !ocr.models.some((model) => model.id === form.ocrModel) ? <option value={form.ocrModel}>{form.ocrModel}</option> : null}
-          {ocr.models.map((model) => (
-            <option key={model.id} value={model.id}>
-              {model.id} — {model.local ? t('contacts.settings.modelLocal') : t('contacts.settings.modelExternal', { owner: model.ownedBy })}
-            </option>
-          ))}
-        </Select>
-      </Field>
+      {visionReader(ocr.extractor) && thresholdsOn ? <Notice tone="warning">{t('contacts.scan.visionAuto')}</Notice> : null}
+      {!visionReader(ocr.extractor) && (
+        <Field id={`${id}-ocr-model`} label={t('contacts.settings.ocrModel')}>
+          <Select id={`${id}-ocr-model`} value={form.ocrModel} disabled={locked} onChange={(event) => change({ ...form, ocrModel: event.target.value })}>
+            <option value="">{t('contacts.settings.releaseModel', { model: ocr.releaseModel || t('contacts.settings.gatewayDefault') })}</option>
+            {form.ocrModel && !ocr.models.some((model) => model.id === form.ocrModel) ? <option value={form.ocrModel}>{form.ocrModel}</option> : null}
+            {ocr.models.map((model) => (
+              <option key={model.id} value={model.id}>
+                {model.id} — {model.local ? t('contacts.settings.modelLocal') : t('contacts.settings.modelExternal', { owner: model.ownedBy })}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      )}
       <fieldset disabled={locked} className="min-w-0">
         <legend className="text-sm font-medium text-stone-800">{t('contacts.settings.mode')}</legend>
         <div className="mt-2 grid gap-2 sm:grid-cols-3">

@@ -2,12 +2,13 @@ package api
 
 import (
 	"github.com/appthrust/appserver-go/appserver/httpx"
+	"github.com/appthrust/contacts/cmd/server/internal/ocr"
 	"github.com/appthrust/contacts/cmd/server/internal/registration"
 )
 
 func (a *API) settings(s *request) (any, int, error) {
 	settings, err := s.tx.Settings()
-	return settings, 200, err
+	return registration.ForEngine(settings, a.options.OCR.Extractor), 200, err
 }
 
 func (a *API) putSettings(s *request) (any, int, error) {
@@ -17,6 +18,9 @@ func (a *API) putSettings(s *request) (any, int, error) {
 	var settings registration.Settings
 	if err := decode(s, &settings); err != nil {
 		return nil, 0, err
+	}
+	if engine := a.options.OCR.Extractor; ocr.VisionModel(engine) != "" && (settings.OCRModel != "" || len(settings.ExtractorPreference) != 1 || settings.ExtractorPreference[0] != engine) {
+		return nil, 0, httpx.Invalid("This installation uses a fixed image model")
 	}
 	if err := registration.Validate(settings); err != nil {
 		return nil, 0, httpx.Invalid(err.Error())
