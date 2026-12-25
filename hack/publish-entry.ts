@@ -14,6 +14,7 @@ const candidate = /^0\.4\.0-ink\.[1-9]\d*$/
 
 // A stable tag may only promote the index explicitly accepted on ink.
 const promotions = new Map<string, { source: string; digest: string }>([
+  ['0.4.0', { source: '0.4.0-ink.1', digest: 'sha256:fff5c2389064ccca850867238e30dcd7e7ed5445f7424943c2fff30a7a143350' }],
 ])
 function standaloneStream(version: string): string | undefined {
   if (candidate.test(version)) return `candidate-${version}`

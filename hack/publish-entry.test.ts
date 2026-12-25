@@ -110,6 +110,27 @@ describe('pinned Haiku publication', () => {
     expect(catalogContainsRelease({ schemaVersion: 1, entries: [entry] }, first, nextDigest)).toBeFalse()
   })
 
+  test('promotes only the exact signed index of the accepted candidate, preserving all history', () => {
+    const accepted = 'sha256:fff5c2389064ccca850867238e30dcd7e7ed5445f7424943c2fff30a7a143350'
+    const tested = renderEntry(template, first, accepted, prior)
+    const stable = renderEntry(template, '0.4.0', accepted, tested)
+    expect(stable.versions.slice(0, -1)).toEqual(tested.versions)
+    expect(stable.versions.at(-1)).toEqual({
+      name: '0.4.0', stream: 'pinned-0.4.0', served: true, default: false, images: tested.versions.at(-1)!.images,
+    })
+    const doc = YAML.parse(stable.definitionYAML) as Document
+    for (const key of [web, postgres]) {
+      const pins = JSON.parse(doc.metadata.annotations[key]!)
+      expect(pins['0.4.0']).toEqual(pins[first])
+    }
+    expect(catalogContainsRelease({ schemaVersion: 1, entries: [stable] }, '0.4.0', accepted)).toBeTrue()
+    expect(renderEntry(template, '0.4.0', accepted, stable)).toEqual(stable)
+    expect(() => renderEntry(template, '0.4.0', accepted, prior)).toThrow('accepted Contacts candidate')
+    expect(() => renderEntry(template, '0.4.0', accepted, renderEntry(template, first, nextDigest, prior))).toThrow('accepted Contacts candidate')
+    expect(() => renderEntry(template, '0.4.0', accepted, renderEntry(template, second, accepted, prior))).toThrow('accepted Contacts candidate')
+    expect(() => renderEntry(template, '0.4.0', nextDigest, tested)).toThrow('stable publication is blocked')
+  })
+
   test('never sends a stable or malformed release to Cloud before approval', async () => {
     const fetcher = mock(async () => Response.json({ data: [] }))
     for (const version of ['0.4.0', '0.4.1', '0.4.0-ink.0', '0.4.0-rc.1', '0.4.0-ink.1.extra', '0.5.0-ink.1']) {
