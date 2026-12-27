@@ -3,45 +3,35 @@ locales:
     title: Contacts
     tagline: Scan business cards into shared contacts and see who on the team already knows whom.
     overview: |
-      The optional pinned 0.4.0 series is for fictional cards only. It uses Claude Haiku 5.5 through the shared AI Gateway. Images may be processed abroad. Sign in, connect the approved model, upload one card per image and review the result before saving. Without a connection, enter details manually. This version requires a new installation; it does not install Directory or the legacy gateway.
+      Contacts 0.5.0 lets you check each business card before adding it to your team's contacts. Sign in and use one card per image. Enter details by hand or approve AI reading for that image, including its background. You can store a card without sending it to AI.
 
-      The default 0.3.8 version and its screenshots below describe the existing experience. Contacts brings your team's business cards into one shared contact list and records who has met each person.
+      AI reading requires permission from your organization and Project. It uses Claude Haiku 5.5 through AI Gateway, with inference in Tokyo or Osaka. Bedrock retention must be set to none. Contacts stores the image, extracted details and saved contacts in the Project database.
 
-      After a meeting, take a photo of the cards or drop the images, and add the date and place you met. A photo of several cards laid out together is split into one card per person. Cards read with enough confidence are registered right away and can still be undone. Only cards with a missing field, an uncertain reading or a possible match with someone already in contacts wait for review, next to the original image, where you link them to an existing contact or create a new one.
-
-      The contact list can be searched by name, reading, company or email and narrowed to a company, a tag or only the people you met; each person shows how many colleagues have met them. A contact page collects every card the team received from that person, the members who know them with links to their Directory profiles, tags and a history of changes. Contacts that look like the same person are proposed as duplicates and never merged automatically, and the list can be exported as a CSV file that opens in Excel.
-
-      Administrators choose whether cards are registered automatically, after a member's review, or entered by hand, and set the confidence thresholds, the fields that must be read, and whether automatically created contacts start out private. Cards are read through the Project's AI Gateway; the settings page shows which model reads them and whether images leave the cluster. Card images and contacts are stored in the Project's own database, and members sign in with their organisation account. Without AI Gateway, images are still kept and each card is entered by hand.
+      Select a new pinned installation for 0.5.0. Existing installations are unchanged. Version 0.4.0 uses Global Haiku for fictional cards only.
   ja:
     title: 名刺・連絡先
-    tagline: 名刺を撮るだけでチームの連絡先になり、その人と誰が面識があるかがすぐに分かります。
+    tagline: 名刺を確認してチームの連絡先に登録し、誰が会ったことのある人かを探せます。
     overview: |
-      版を指定して新規に設置する 0.4.0 系は、架空の名刺専用です。ログイン後、共有 AI Gateway で Claude Haiku 5.5 に接続し、画像1枚につき1人分を取り込みます。画像は国外で処理される場合があります。標準では保存前に内容を確認します。未接続時は手入力です。Directory と旧 AI Gateway は自動設置しません。
+      Contacts 0.5.0 では、ログインして名刺を1枚ずつ取り込み、内容を確認してから登録します。手入力なら画像を AI に送らずに保存できます。AI で読み取るときは、背景を含む画像の送信を1枚ごとに確認します。
 
-      以下は既定版 0.3.8 の機能と画面です。Contacts はチームの名刺を共有の連絡先にまとめ、誰が誰と面識を持つかを記録します。
+      AI の利用には組織と Project の許可が必要です。AI Gateway 経由で Claude Haiku 5.5 に接続し、推論は東京または大阪で行います。Bedrock のデータ保持設定は「none」が必要です。画像、読み取り結果、登録した連絡先は Project のデータベースに保存されます。
 
-      打ち合わせのあとは、名刺を撮影するか画像をドロップして、交換した日と場所を添えます。複数の名刺を並べて撮った画像は、1 人ずつの名刺に切り分けられます。確かに読み取れた名刺はそのまま登録され、あとから取り消すこともできます。項目が欠けている、読み取りに自信がない、登録済みの人と同じかもしれない、といった名刺だけが確認待ちになり、元の画像と見比べながら登録済みの人に紐づけるか、新しい連絡先として登録します。
-
-      連絡先は氏名・ふりがな・会社・メールで探せて、会社やタグ、自分が会った人だけに絞り込めます。一覧には、その人に会ったことのある同僚の人数が表示されます。連絡先のページには、チームが受け取った名刺、面識のあるメンバーと Directory のプロフィールへのリンク、タグ、変更履歴がまとまっています。同じ人に見える連絡先は重複の候補として示され、自動では統合しません。一覧は Excel で開ける CSV に書き出せます。
-
-      管理者は、名刺を自動で登録するか、メンバーの確認を経て登録するか、手で入力するかを選べます。自動登録に使う確かさのしきい値、必ず読み取るべき項目、自動で作る連絡先を非公開にするかどうかも設定できます。名刺の読み取りには Project の AI Gateway を使い、どのモデルで読み取るか、画像がクラスタの外に出るかは設定画面で確認できます。名刺の画像と連絡先は Project のデータベースに保存され、メンバーは組織のアカウントでサインインします。AI Gateway がない場合も画像は保存され、名刺ごとに手で入力できます。
+      0.5.0 は新規の固定設置で利用できます。既存の設置は変わりません。0.4.0 は Global Haiku を使う架空名刺専用の版です。
 highlights:
-- screenshot: scan
-  locales:
+- locales:
     en:
-      title: Photograph the cards, they register themselves
-      body: Drop card images or take photos, with the date and place you met. A photo holding several cards is split into one card per person, and cards read with confidence become contacts right away, with an undo if something is off.
+      title: Choose how to enter each card
+      body: Check the image before approving AI reading. Manual entry works even without an AI connection.
     ja:
-      title: 撮影するだけで自動登録
-      body: 名刺を撮影するか画像をドロップし、交換した日と場所を添えます。複数枚を並べて撮った画像は 1 人ずつに切り分けられ、確かに読み取れた名刺はすぐに連絡先になります。違っていれば取り消せます。
-- screenshot: review
-  locales:
+      title: 名刺ごとに読み取り方法を選択
+      body: 画像を確認してから AI に送信します。AI に接続していなくても手入力で登録できます。
+- locales:
     en:
-      title: Review only the uncertain cards
-      body: A card with a missing field, an uncertain reading or a possible match waits for review with the reason shown. Compare the fields with the original image, then link the card to someone already in contacts or create a new contact.
+      title: Review before saving
+      body: Compare the details with the image, then choose whether to create a contact or link to an existing one. A matching email never automatically links a card.
     ja:
-      title: 迷った名刺だけを確認
-      body: 項目が欠けている、読み取りに自信がない、登録済みの人と同じかもしれない名刺は、理由を添えて確認待ちになります。元の画像と見比べて、登録済みの人に紐づけるか新しい連絡先として登録します。
+      title: 登録前に内容を確認
+      body: 画像と照合してから、新しい連絡先として登録するか、既存の人に紐付けます。メールアドレスが一致しても自動で紐付けません。
 - screenshot: contacts
   locales:
     en:
@@ -54,41 +44,18 @@ highlights:
   locales:
     en:
       title: One page per person
-      body: Every card the team received from the person, the members who know them with links to their Directory profiles, tags, and a history of every change, including the ones made by automatic registration.
+      body: See the cards your team received from this person, who met them, tags and the history of changes.
     ja:
       title: 1 人の情報を 1 ページに
-      body: チームが受け取った名刺、面識のあるメンバーと Directory のプロフィールへのリンク、タグ、変更履歴をまとめて見られます。自動登録による変更も履歴に残ります。
-- screenshot: settings
-  locales:
-    en:
-      title: Decide how cards become contacts
-      body: Administrators choose automatic registration, review first, or manual entry, set confidence thresholds and required fields, and see which model reads the cards and whether images leave the cluster.
-    ja:
-      title: 登録のしかたを Project ごとに設定
-      body: 管理者は、自動登録・確認してから登録・手入力のいずれかを選び、確かさのしきい値と必須項目を決められます。読み取りに使うモデルと、画像がクラスタの外に出るかどうかも確認できます。
+      body: チームで受け取った名刺、面識のあるメンバー、タグ、変更履歴をまとめて確認できます。
 screenshots:
 - name: contacts
   file: contacts.webp
   alt:
     en: Contact list grouped by company (Tokyo Tech, Hikari Logistics, Marunouchi Shoji), with a search box, company and tag filters, an "only people I met" checkbox, and per person the number of colleagues who met them and the last meeting date.
     ja: 会社ごとにまとまった連絡先の一覧。検索欄、会社とタグの絞り込み、「自分が会った人だけ」のチェックがあり、各行に面識のある同僚の人数と最後に会った日が表示されています。
-- name: scan
-  file: scan.webp
-  alt:
-    en: 'Scan screen: a drop zone with a button to take a photo or choose images, the date and place of the meeting, and an uploaded sheet split into four cards, three registered automatically and one waiting for review.'
-    ja: 取り込み画面。画像のドロップ欄と「撮影する・画像を選ぶ」ボタン、交換した日と場所の入力欄があり、アップロードしたシートが 4 枚の名刺に切り分けられ、3 枚は自動で登録、1 枚は確認待ちになっています。
-- name: review
-  file: review.webp
-  alt:
-    en: 'Review dialog for a card read with low confidence: the card image and a link to the original sheet on the left, the reason for review and a list of similar contacts, and editable name, reading, company, title and phone fields with a Create contact button.'
-    ja: 読み取りに自信がない名刺の確認ダイアログ。左に名刺の画像とシートへのリンク、確認が必要な理由、名前が近い連絡先の欄があり、右で氏名・ふりがな・会社・役職・電話番号を直して「連絡先を登録」できます。
 - name: contact
   file: contact.webp
   alt:
     en: 'A contact page: name, reading, company and title, email and phone, the two business cards received by two different members with date and place, and the list of members who know this person with links to their Directory profiles.'
     ja: 連絡先のページ。氏名、会社と役職、連絡先情報、2 人のメンバーが受け取った名刺 2 枚、Directory へのリンクつきの「面識のあるメンバー」が並んでいます。
-- name: settings
-  file: settings.webp
-  alt:
-    en: 'Settings: the model that reads cards and a notice that card images stay in the cluster, a choice between automatic registration, review first and no OCR, two confidence sliders, required fields, and a switch to make automatically created contacts private.'
-    ja: 設定画面。読み取りに使うモデルと「名刺画像はクラスタ外に出ません」の表示、登録のしかた（自動・確認してから・OCRしない）、しきい値 2 つ、必要な項目、非公開で作るかのスイッチ。

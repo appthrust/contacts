@@ -13,6 +13,11 @@ on:
       - hack/catalog-listing.ts
       - .github/workflows/catalog-listing.yml
   workflow_dispatch:
+    inputs:
+      set_default:
+        description: Select the reviewed, already published Contacts default instead of updating the listing
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -24,7 +29,7 @@ concurrency:
 
 jobs:
   listing:
-    if: github.repository == 'appthrust/contacts'
+    if: github.repository == 'appthrust/contacts' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -36,12 +41,13 @@ jobs:
           bun-version: 1.4.1
       - name: Validate the listing
         run: bun hack/publish-entry.ts validate-listing
-      - name: Submit the listing
+      - name: Submit the selected catalog change
         id: catalog
         env:
           CLOUD_API_URL: ${{ vars.CLOUD_API_URL || 'https://api.appthrust.com' }}
           CLOUD_CATALOG_ADMIN_TOKEN: ${{ secrets.CLOUD_CATALOG_ADMIN_TOKEN }}
-        run: bun hack/publish-entry.ts listing
+          COMMAND: ${{ github.event_name == 'workflow_dispatch' && inputs.set_default && 'set-default' || 'listing' }}
+        run: bun hack/publish-entry.ts "$COMMAND"
       - name: Mint the Cloud workflow dispatch token
         if: steps.catalog.outputs.state == 'snapshot'
         id: cloud-token

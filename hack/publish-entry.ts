@@ -12,6 +12,8 @@ const projectPostgres = 'platform.appthrust.io/project-postgresql-v1'
 const sharedHTTP = 'platform.appthrust.io/shared-http-v1'
 const globalHaiku = { target: 'haiku-vision' } as const
 const japanHaiku = { target: 'haiku-jp-vision' } as const
+const marketplaceDefault = '0.5.0'
+const priorDefault = '0.3.8'
 
 // A stable tag may only promote the index explicitly accepted on ink.
 const promotions = new Map<string, { source: string; digest: string }>([
@@ -134,7 +136,7 @@ function readHistory(entry: Pick<CatalogEntry, 'definitionYAML' | 'versions'>) {
     const image = v.images.web
     if (Object.hasOwn(shared, v.name)) throw new Error('standalone and Shared HTTP cannot overlap')
     if (!image?.startsWith(`${imageRepository}@`) || Object.keys(v.images).length !== 1 ||
-        v.default !== false || v.served !== true || v.stream !== stream ||
+        (v.default !== false && v.name !== marketplaceDefault) || v.served !== true || v.stream !== stream ||
         web[v.name] !== image || !isDeepStrictEqual(databases[v.name], databaseRequirement(image))) {
       throw new Error(`cannot retrofit standalone enrollment for ${v.name}`)
     }
@@ -215,6 +217,34 @@ export function renderListingUpdate(current: CatalogEntry, listing: Listing): Ca
   return { ...current, listing }
 }
 
+function recognizedDefault(versions: CatalogVersion[]): boolean {
+  const defaults = versions.filter(v => v?.default === true)
+  if (defaults.length !== 1) return false
+  const selected = defaults[0]!
+  return selected.served !== false && (selected.name === priorDefault ||
+    (selected.name === marketplaceDefault && selected.stream === standaloneStream(marketplaceDefault) &&
+      selected.images?.web === `${imageRepository}@${promotions.get(marketplaceDefault)!.digest}`))
+}
+
+// A default change never adds a version or enrolls an existing image. Validate
+// the stored definition, both signed pins and the accepted candidate first.
+export function selectMarketplaceDefault(current: CatalogEntry): CatalogEntry {
+  if (current.slug !== 'contacts' || current.updatePolicy.default !== 'pinned' || !recognizedDefault(current.versions)) {
+    throw new Error('unexpected Contacts default or update policy')
+  }
+  const { definition, web } = readHistory(current)
+  if (!web[marketplaceDefault] || !isDeepStrictEqual(current.updatePolicy, definition.spec.updatePolicy)) {
+    throw new Error('the approved Contacts release must already be published with its pinned policy')
+  }
+  if (current.versions.some(v => v.name === marketplaceDefault && v.default)) return current
+  for (const v of definition.spec.versions) v.default = v.name === marketplaceDefault
+  return {
+    ...current,
+    definitionYAML: YAML.stringify(definition),
+    versions: current.versions.map(v => ({ ...v, default: v.name === marketplaceDefault })),
+  }
+}
+
 export function catalogContainsRelease(index: unknown, version: string, digest: string): boolean {
   if (!index || typeof index !== 'object' || !('schemaVersion' in index) || index.schemaVersion !== 1 ||
     !('entries' in index) || !Array.isArray(index.entries)) return false
@@ -225,8 +255,8 @@ export function catalogContainsRelease(index: unknown, version: string, digest: 
   const pin = matches[0]
   if (matches.length !== 1 || pin?.images?.web !== `${imageRepository}@${digest}` || Object.keys(pin.images).length !== 1) return false
   const stream = standaloneStream(version)
-  return !stream || (pin.default === false && pin.stream === stream &&
-    versions.filter(v => v?.default === true).length === 1 && versions.some(v => v?.default && v.name === '0.3.8'))
+  return !stream || (pin.stream === stream && pin.served !== false &&
+    (pin.default === false || version === marketplaceDefault) && recognizedDefault(versions))
 }
 
 async function command(args: string[], deadline: number): Promise<string> {
@@ -361,8 +391,8 @@ export async function submitEntry(
   const client = catalogClient(baseURL, token, fetcher)
   const previous = await client.currentEntry()
   const entry = renderEntry(template, version, digest, previous, listing?.listing)
-  if (standaloneStream(version) && (!previous || !entry.versions.some(v => v.default && v.name === '0.3.8'))) {
-    throw new Error('expected existing default Contacts 0.3.8')
+  if (standaloneStream(version) && (!previous || !recognizedDefault(entry.versions))) {
+    throw new Error('expected a recognized existing default for Contacts')
   }
   if (listing) await uploadMedia(listing.media, baseURL, token, fetcher)
   await client.entryRequest('entries/contacts', 'PUT', entry)
@@ -417,14 +447,24 @@ async function main(): Promise<void> {
     console.log(`Listing valid: ${Object.keys(source.listing.locales).join(',')} locales, ${source.listing.highlights?.length ?? 0} highlights, ${source.media.length} screenshots (${source.media.reduce((sum, media) => sum + media.size, 0)} bytes)`)
     return
   }
-  if (subcommand === 'listing') {
-    if (values.version || values.digest) throw new Error('usage: bun hack/publish-entry.ts listing')
+  if (subcommand === 'listing' || subcommand === 'set-default') {
+    if (args.length) throw new Error(`usage: bun hack/publish-entry.ts ${subcommand}`)
     const token = process.env.CLOUD_CATALOG_ADMIN_TOKEN
     if (!token) throw new Error('CLOUD_CATALOG_ADMIN_TOKEN is required')
     const baseURL = (process.env.CLOUD_API_URL ?? 'https://api.appthrust.com').replace(/\/$/, '')
-    const source = await optionalListing()
-    if (!source) throw new Error('catalog/listing.yaml not found')
-    const publication = await submitListing(source, baseURL, token)
+    let publication: CatalogPublication
+    if (subcommand === 'set-default') {
+      const client = catalogClient(baseURL, token, fetch)
+      const current = await client.currentEntry()
+      if (!current) throw new Error('catalog has no contacts entry')
+      const selected = selectMarketplaceDefault(current)
+      if (selected !== current) await client.entryRequest('entries/contacts', 'PUT', selected)
+      publication = await client.publish()
+    } else {
+      const source = await optionalListing()
+      if (!source) throw new Error('catalog/listing.yaml not found')
+      publication = await submitListing(source, baseURL, token)
+    }
     if (process.env.GITHUB_OUTPUT) {
       await appendFile(process.env.GITHUB_OUTPUT, `snapshot_id=${publication.id}\nstate=${publication.state}\n`)
     }

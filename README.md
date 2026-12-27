@@ -4,7 +4,8 @@ Contacts is AppThrust's business-card scanning and shared contacts app.
 The **Japan Haiku** build is for organization-approved cards and always
 requires review. **0.4.0** uses Global Haiku for fictional cards only.
 These are separate installations, not a switch on an existing key.
-The Marketplace default stays on 0.3.8; no existing installation is migrated.
+New Marketplace installations default to **0.5.0** (Japan Haiku, pinned).
+Existing installations keep their selected version and database.
 The Go server in `cmd/server` serves the React SPA,
 `/api/contacts/v1/*`, `/config`, and `/launcher` from one origin behind the OIDC
 edge. The SPA uses the session cookie and never handles tokens. PostgreSQL stores
@@ -209,7 +210,7 @@ When a release is authorized, push a `v<semver>` tag. The publisher workflow:
    its image index. After acceptance, record its exact version and digest in
    the publisher. The stable tag verifies the candidate signature and signed
    catalog before signing the same index, without rebuilding it.
-2. Preserves the existing default and prior versions. Publishes each candidate
+2. Preserves the current default and prior versions. Publishes each candidate
    in `candidate-<version>` and its approved release in `pinned-<version>`.
    The signed standalone Web and Project PostgreSQL declarations both pin
    the Web digest. Previous versions retain their dependencies and streams.
@@ -230,6 +231,12 @@ secrets `APPTHRUST_GITHUB_ACTIONS_APP_ID` and
 this repository read access to the shared npm packages. `GITHUB_TOKEN` enters the
 Docker build only as the `NODE_AUTH_TOKEN` BuildKit secret. The GHCR image package
 must be public after the first release.
+
+To change the default for new installations, first publish and verify the
+stable version. Review the default selection in the publisher, then run
+**Publish Contacts catalog listing** on `main` with `set_default` enabled.
+This changes the recorded default, not the image or any installed app.
+Ordinary listing updates do not select a version.
 
 The publisher CLI is:
 

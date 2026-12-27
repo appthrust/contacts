@@ -3,7 +3,7 @@ import { YAML } from 'bun'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { catalogContainsRelease, recordedDigest, renderEntry, submitEntry } from './publish-entry'
+import { catalogContainsRelease, recordedDigest, renderEntry, selectMarketplaceDefault, submitEntry } from './publish-entry'
 
 const template = await Bun.file(new URL('../catalog/entry.yaml', import.meta.url)).text()
 const digest = `sha256:${'a'.repeat(64)}`
@@ -193,6 +193,29 @@ describe('pinned Haiku publication', () => {
     expect(() => renderEntry(template, version, pin, renderEntry(template, source, nextDigest, prior))).toThrow('accepted Contacts candidate')
     expect(() => renderEntry(template, version, pin, renderEntry(template, other, pin, prior))).toThrow('accepted Contacts candidate')
     expect(() => renderEntry(template, version, nextDigest, tested)).toThrow('stable publication is blocked')
+  })
+
+  test('selects only the published Japan release and preserves the pin across later publications', () => {
+    const global = renderEntry(template, '0.4.0', accepted, renderEntry(template, first, accepted, prior))
+    const trial = renderEntry(template, japan, japanAccepted, global)
+    expect(() => selectMarketplaceDefault(trial)).toThrow('already be published')
+    const stable = renderEntry(template, '0.5.0', japanAccepted, trial)
+    const selected = selectMarketplaceDefault(stable)
+    const expected = stable.versions.map(v => ({ ...v, default: v.name === '0.5.0' }))
+    expect(selected.versions).toEqual(expected)
+    expect(stable.versions.filter(v => v.default).map(v => v.name)).toEqual(['0.3.8'])
+    const before = YAML.parse(stable.definitionYAML) as Document
+    expect(YAML.parse(selected.definitionYAML)).toEqual({ ...before, spec: { ...before.spec, versions: expected } })
+    expect(selectMarketplaceDefault(selected)).toEqual(selected)
+    const next = renderEntry(template, '0.5.0-ink.2', nextDigest, selected)
+    expect(next.versions.filter(v => v.default).map(v => v.name)).toEqual(['0.5.0'])
+    for (const [version, pin] of [['0.4.0', accepted], [japan, japanAccepted], ['0.5.0', japanAccepted]] as const) {
+      expect(catalogContainsRelease({ schemaVersion: 1, entries: [next] }, version, pin)).toBeTrue()
+    }
+    const candidateDefault = trial.versions.map(v => ({ ...v, default: v.name === japan }))
+    expect(() => selectMarketplaceDefault({ ...trial, versions: candidateDefault })).toThrow('unexpected Contacts default')
+    expect(() => selectMarketplaceDefault({ ...stable, versions: selected.versions })).toThrow('catalog and definition disagree')
+    expect(() => selectMarketplaceDefault({ ...stable, updatePolicy: { ...stable.updatePolicy, default: 'follow' } })).toThrow('update policy')
   })
 
   test('never sends a stable or malformed release to Cloud before approval', async () => {
