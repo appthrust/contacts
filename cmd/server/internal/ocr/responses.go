@@ -14,10 +14,12 @@ import (
 )
 
 const (
-	EngineNovaVision  = "nova-vision"
-	EngineHaikuVision = "haiku-vision"
-	NovaModel         = "global.amazon.nova-2-lite-v1:0"
-	HaikuModel        = "global.anthropic.claude-haiku-5-5"
+	EngineNovaVision       = "nova-vision"
+	EngineHaikuVision      = "haiku-vision"
+	EngineJapanHaikuVision = "haiku-jp-vision"
+	NovaModel              = "global.amazon.nova-2-lite-v1:0"
+	HaikuModel             = "global.anthropic.claude-haiku-5-5"
+	JapanHaikuModel        = "jp.anthropic.claude-haiku-5-5"
 )
 
 // VisionModel binds the review policy and the model disclosed to the member
@@ -28,6 +30,8 @@ func VisionModel(engine string) string {
 		return NovaModel
 	case EngineHaikuVision:
 		return HaikuModel
+	case EngineJapanHaikuVision:
+		return JapanHaikuModel
 	default:
 		return ""
 	}
