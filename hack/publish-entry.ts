@@ -16,6 +16,7 @@ const japanHaiku = { target: 'haiku-jp-vision' } as const
 // A stable tag may only promote the index explicitly accepted on ink.
 const promotions = new Map<string, { source: string; digest: string }>([
   ['0.4.0', { source: '0.4.0-ink.1', digest: 'sha256:fff5c2389064ccca850867238e30dcd7e7ed5445f7424943c2fff30a7a143350' }],
+  ['0.5.0', { source: '0.5.0-ink.1', digest: 'sha256:cf738e3e9bdec8d93b98cd15dc15260f00c0d6a6f05df46130065587c13d2090' }],
 ])
 
 // A tag either builds one fixed target or promotes a verified index, never both.

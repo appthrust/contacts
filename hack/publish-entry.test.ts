@@ -64,6 +64,7 @@ describe('pinned Haiku publication', () => {
   const second = '0.4.0-ink.2'
   const accepted = 'sha256:fff5c2389064ccca850867238e30dcd7e7ed5445f7424943c2fff30a7a143350'
   const japan = '0.5.0-ink.1'
+  const japanAccepted = 'sha256:cf738e3e9bdec8d93b98cd15dc15260f00c0d6a6f05df46130065587c13d2090'
   const web = 'platform.appthrust.io/standalone-web-ai-v1'
   const postgres = 'platform.appthrust.io/project-postgresql-v1'
   const image = `ghcr.io/appthrust/contacts@${nextDigest}`
@@ -82,12 +83,13 @@ describe('pinned Haiku publication', () => {
         [japan, 'target=haiku-jp-vision\n'],
         ['0.5.0-ink.12', 'target=haiku-jp-vision\n'],
         ['0.4.0', `source=${first}\naccepted=${accepted}\n`],
+        ['0.5.0', `source=${japan}\naccepted=${japanAccepted}\n`],
       ] as const) {
         expect(select(version).exitCode).toBe(0)
         expect(await Bun.file(join(dir, version)).text()).toBe(output)
       }
       expect(select(japan, '--target', 'haiku-vision').exitCode).not.toBe(0)
-      expect(select('0.5.0').exitCode).not.toBe(0)
+      expect(select('0.5.1').exitCode).not.toBe(0)
       expect(select('0.3.8').exitCode).not.toBe(0)
     } finally {
       await rm(dir, { recursive: true, force: true })
@@ -170,24 +172,27 @@ describe('pinned Haiku publication', () => {
     expect(catalogContainsRelease({ schemaVersion: 1, entries: [entry] }, first, nextDigest)).toBeFalse()
   })
 
-  test('promotes only the exact signed index of the accepted candidate, preserving all history', () => {
-    const tested = renderEntry(template, first, accepted, prior)
-    const stable = renderEntry(template, '0.4.0', accepted, tested)
+  test.each([
+    ['0.4.0', first, second, accepted],
+    ['0.5.0', japan, '0.5.0-ink.2', japanAccepted],
+  ])('promotes only the accepted index for %s, preserving all history', (version, source, other, pin) => {
+    const tested = renderEntry(template, source, pin, prior)
+    const stable = renderEntry(template, version, pin, tested)
     expect(stable.versions.slice(0, -1)).toEqual(tested.versions)
     expect(stable.versions.at(-1)).toEqual({
-      name: '0.4.0', stream: 'pinned-0.4.0', served: true, default: false, images: tested.versions.at(-1)!.images,
+      name: version, stream: `pinned-${version}`, served: true, default: false, images: tested.versions.at(-1)!.images,
     })
     const doc = YAML.parse(stable.definitionYAML) as Document
     for (const key of [web, postgres]) {
       const pins = JSON.parse(doc.metadata.annotations[key]!)
-      expect(pins['0.4.0']).toEqual(pins[first])
+      expect(pins[version]).toEqual(pins[source])
     }
-    expect(catalogContainsRelease({ schemaVersion: 1, entries: [stable] }, '0.4.0', accepted)).toBeTrue()
-    expect(renderEntry(template, '0.4.0', accepted, stable)).toEqual(stable)
-    expect(() => renderEntry(template, '0.4.0', accepted, prior)).toThrow('accepted Contacts candidate')
-    expect(() => renderEntry(template, '0.4.0', accepted, renderEntry(template, first, nextDigest, prior))).toThrow('accepted Contacts candidate')
-    expect(() => renderEntry(template, '0.4.0', accepted, renderEntry(template, second, accepted, prior))).toThrow('accepted Contacts candidate')
-    expect(() => renderEntry(template, '0.4.0', nextDigest, tested)).toThrow('stable publication is blocked')
+    expect(catalogContainsRelease({ schemaVersion: 1, entries: [stable] }, version, pin)).toBeTrue()
+    expect(renderEntry(template, version, pin, stable)).toEqual(stable)
+    expect(() => renderEntry(template, version, pin, prior)).toThrow('accepted Contacts candidate')
+    expect(() => renderEntry(template, version, pin, renderEntry(template, source, nextDigest, prior))).toThrow('accepted Contacts candidate')
+    expect(() => renderEntry(template, version, pin, renderEntry(template, other, pin, prior))).toThrow('accepted Contacts candidate')
+    expect(() => renderEntry(template, version, nextDigest, tested)).toThrow('stable publication is blocked')
   })
 
   test('never sends a stable or malformed release to Cloud before approval', async () => {

@@ -84,12 +84,12 @@ CPU-only model such as `llm` (`gemma3:4b`, about 160 seconds per card on 2 CPUs)
 finishes instead of failing with `context deadline exceeded`. Cards uploaded
 meanwhile stay `pending` and are read in order.
 
-### Japan Haiku (0.5.0 candidate series)
+### Japan Haiku (0.5.0)
 
-Build with `--target haiku-jp-vision`. This is a separate build for a new
-pinned installation with its own Project database. No stable 0.5.0 image
-is authorized by this change. Do not reuse a 0.4.0 installation, database
+In Marketplace select **Contacts → 0.5.0 → pinned** for a new installation
+with its own Project database. Do not reuse a 0.4.0 installation, database
 or consent. Keep sign-in required and connect the Web component to Platform.
+For a local build use `--target haiku-jp-vision`.
 
 To enable reading, follow the [Japan Haiku Gateway requirements](https://github.com/appthrust/platform/blob/main/docs/guides/operations/ai-gateway.md#allow-real-data-with-japan-haiku).
 An administrator must enable real data in the organization policy and
@@ -239,7 +239,7 @@ bun hack/publish-entry.ts await --version 0.4.0 --digest sha256:<image-index-dig
 ```
 
 `await` uses ORAS and Cosign; it needs no Cloud admin token. `follow` and
-in-place upgrades from legacy installations are not supported for 0.4.0.
+in-place upgrades are not supported for 0.4.0 or 0.5.0.
 `/releasez` reports catalog-rendered
 `CONTACTS_RELEASE_VERSION` and `CONTACTS_ARTIFACT_DIGEST`.
 
