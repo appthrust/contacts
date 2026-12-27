@@ -46,6 +46,13 @@ describe('scan card chips', () => {
     expect(chip(read({ decision: 'NeedsReview', contactId: 'c1' }))).toBe('登録済み')
   })
 
+  test('Japan cards without a saved result do not imply whether the provider saw the image', () => {
+    const stored = read({ ocrState: 'unavailable', decision: 'Unavailable', extraction: null })
+    expect(cardStatusLabel(translators.ja, cardStatus(stored), stored, true).text).toBe('読み取り結果なし')
+    const readThenOff = read({ decision: 'Unavailable' })
+    expect(cardStatusLabel(translators.en, cardStatus(readThenOff), readThenOff, true).text).toBe("Can't use OCR")
+  })
+
   test('the chip renders its text with a decorative icon', () => {
     const card = read({ decision: 'AutoCreated', contactId: 'c1' })
     const html = renderToStaticMarkup(

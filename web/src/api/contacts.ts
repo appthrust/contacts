@@ -132,7 +132,14 @@ export type Tag = { id: string; name: string; ownerMemberId: string | null }
 export type DuplicateReason = 'name_domain' | 'name_company'
 export type DuplicateCandidate = { contacts: [ContactSummary, ContactSummary]; reason: DuplicateReason }
 export type OCRModel = { id: string; ownedBy: string; local: boolean }
+/** Global readers: fictional cards only. */
 export type VisionReader = 'nova-vision' | 'haiku-vision'
+/** The Japan build's pinned reader, for approved real cards. It never shares a Global reader's confirmation. */
+export const JAPAN_READER = 'haiku-jp-vision'
+/** The reader a member confirmed for one image. */
+export type ReadApproval = VisionReader | typeof JAPAN_READER
+/** `manual` (Japan build only): the member approved storing the image, with no AI request. */
+export type UploadApproval = ReadApproval | 'manual'
 
 export function visionReader(engine: string): VisionReader | undefined {
   return engine === 'nova-vision' || engine === 'haiku-vision' ? engine : undefined
@@ -181,7 +188,7 @@ export type ContactInput = {
 }
 export type ConfirmInput = { contactId: string } | { contact: ContactInput; companyName: string | null }
 export type CompanyInput = { name?: string; domain?: string | null; address?: string | null; url?: string | null }
-export type UploadInput = { image: Blob; fileName?: string; exchangedAt?: string; place?: string; contactId?: string; fictional?: VisionReader }
+export type UploadInput = { image: Blob; fileName?: string; exchangedAt?: string; place?: string; contactId?: string; approval?: UploadApproval }
 export type CardsParams = { owner?: 'me' | 'all'; limit?: number; cursor?: string | null }
 export type ContactsParams = {
   q?: string
@@ -266,7 +273,7 @@ export interface ContactsApi {
     /** Links the card to an existing contact or creates one from the confirmed fields. */
     confirm(cardId: string, input: ConfirmInput): Promise<Contact>
     /** Re-runs OCR for a `failed`/`unavailable` card; 409 `ocr_unavailable` without a gateway. */
-    retryOcr(cardId: string, fictional?: VisionReader): Promise<BusinessCard>
+    retryOcr(cardId: string, approval?: ReadApproval): Promise<BusinessCard>
     /**
      * Undoes an automatic registration (R3): the card leaves its contact and waits for review
      * (`decision: NeedsReview`, reason `unlinked`); an auto-created contact with no other card and no human edit is archived. Owner or admin.
@@ -351,7 +358,8 @@ export function createContactsApi(fetcher: Fetcher = (input, init) => fetch(inpu
   }
   const id = encodeURIComponent
   const ifMatch = (version: number) => ({ 'If-Match': String(version) })
-  const cardHeaders = (fictional?: VisionReader) => fictional ? { 'X-Contacts-Fictional-Image': fictional } : undefined
+  const approvalHeader = (approval?: UploadApproval): Record<string, string> | undefined =>
+    approval && { [approval === JAPAN_READER || approval === 'manual' ? 'X-Contacts-Japan-Image' : 'X-Contacts-Fictional-Image']: approval }
 
   return {
     config: () => call<AppConfig>('GET', '/config', { root: true }),
@@ -360,16 +368,16 @@ export function createContactsApi(fetcher: Fetcher = (input, init) => fetch(inpu
     cards: {
       list: (params = {}) => call<Page<BusinessCard>>('GET', `/cards${searchOf(params)}`),
       get: (cardId) => call<BusinessCard>('GET', `/cards/${id(cardId)}`),
-      upload: ({ image, fileName, exchangedAt, place, contactId, fictional }) => {
+      upload: ({ image, fileName, exchangedAt, place, contactId, approval }) => {
         const form = new FormData()
         form.set('image', image, fileName ?? 'card')
         if (exchangedAt) form.set('exchangedAt', exchangedAt)
         if (place) form.set('place', place)
         if (contactId) form.set('contactId', contactId)
-        return call<UploadResult>('POST', '/cards', { form, headers: cardHeaders(fictional) })
+        return call<UploadResult>('POST', '/cards', { form, headers: approvalHeader(approval) })
       },
       confirm: (cardId, input) => call<Contact>('POST', `/cards/${id(cardId)}/confirm`, { body: input }),
-      retryOcr: (cardId, fictional) => call<BusinessCard>('POST', `/cards/${id(cardId)}/ocr`, { headers: cardHeaders(fictional) }),
+      retryOcr: (cardId, approval) => call<BusinessCard>('POST', `/cards/${id(cardId)}/ocr`, { headers: approvalHeader(approval) }),
       unlink: (cardId) => call<BusinessCard>('POST', `/cards/${id(cardId)}/unlink`),
       remove: (cardId) => call<void>('DELETE', `/cards/${id(cardId)}`),
     },

@@ -20,6 +20,78 @@ export const scanMessages = defineDashboardMessages({
     defaultMessage: 'Do all images show only fictional data, including the background? When reading is enabled, the images go to {model} and may be processed abroad. Continue?',
     translations: { ja: '背景を含め、すべて架空の情報だけですか？ 読み取り時は画像を {model} に送り、国外で処理される場合があります。続けますか？' },
   },
+  // The Japan build (`haiku-jp-vision`): approved real cards, confirmed per upload and per retry.
+  'contacts.japan.lead': {
+    defaultMessage: 'Add images your organization has approved, one card per image. AI can read JPEG and PNG. A member checks every card before it is registered.',
+    translations: { ja: '組織の承認を得た画像を、1枚につき1人分ずつ取り込んでください。AI で読み取れるのは JPEG と PNG です。どの名刺も、メンバーが確認してから登録します。' },
+  },
+  'contacts.japan.noticeTitle': { defaultMessage: 'Before you add real business cards', translations: { ja: '実際の名刺を取り込む前に' } },
+  'contacts.japan.approval': {
+    defaultMessage: 'Use only images your organization has approved for this use. Approval must cover everything in the image, including the background.',
+    translations: { ja: '組織がこの用途での利用を承認した画像だけを使ってください。背景を含め、画像に写るものすべてが承認の対象です。' },
+  },
+  'contacts.japan.processing': {
+    defaultMessage: 'If you choose AI reading, the image goes through AI Gateway to Claude Haiku 5.5 on Amazon Bedrock, using only the Tokyo and Osaka Regions in Japan.',
+    translations: { ja: 'AI での読み取りを選ぶと、画像を AI Gateway 経由で Amazon Bedrock の Claude Haiku 5.5 に送ります。処理に使うのは国内の東京・大阪リージョンだけです。' },
+  },
+  'contacts.japan.retention': {
+    defaultMessage: 'AI Gateway checks permission and requires Bedrock retention “none” before sending the image. A connection alone is not permission.',
+    translations: { ja: 'AI Gateway は送信前に利用許可と Bedrock のデータ保持設定「none」を確認します。接続しただけでは送信できません。' },
+  },
+  'contacts.japan.storage': {
+    defaultMessage: 'The image and any extracted details are stored in this Project’s Contacts database, whatever the Bedrock retention setting is.',
+    translations: { ja: '画像と読み取り結果は、Bedrock のデータ保持の設定にかかわらず、この Project の名刺データベースに保存されます。' },
+  },
+  'contacts.japan.limits': {
+    defaultMessage: 'Bedrock retention does not cover application storage or all AWS operational records.',
+    translations: { ja: 'Bedrock の保持設定は、アプリの保存や AWS のすべての運用記録に適用されるものではありません。' },
+  },
+  'contacts.japan.manual': {
+    defaultMessage: 'If you store without AI, the image is not sent to AI. Enter the details by hand.',
+    translations: { ja: 'AI を使わずに保存する場合、画像は AI に送りません。内容は手で入力します。' },
+  },
+  'contacts.japan.unavailable': {
+    defaultMessage: 'AI reading is off or not connected. You can still store approved images without sending them to AI, then enter the details by hand.',
+    translations: { ja: 'AI での読み取りがオフか、接続されていません。承認済みの画像は AI に送らずに保存し、内容を手で入力できます。' },
+  },
+  'contacts.japan.uploadTitle': { defaultMessage: 'Check this image ({count} left)', translations: { ja: 'この画像を確認（残り {count} 枚）' } },
+  'contacts.japan.retryTitle': { defaultMessage: 'Read this image with AI?', translations: { ja: 'この画像を AI で読み取りますか？' } },
+  'contacts.japan.confirmUpload': {
+    defaultMessage: 'Check that your organization approves storing this image, including the background. AI reading also needs approval to send it to AI.',
+    translations: { ja: '背景を含め、この画像を保存する承認を組織から得ていますか？ AI で読み取るには、AI に送る承認も必要です。' },
+  },
+  'contacts.japan.confirmManual': {
+    defaultMessage: 'Check that your organization approves storing this image, including the background.',
+    translations: { ja: '背景を含め、この画像を保存する承認を組織から得ていますか？' },
+  },
+  'contacts.japan.confirmRetry': {
+    defaultMessage: 'Confirm again for this reading. Continue only if your organization has approved sending this image to AI, including its background.',
+    translations: { ja: '読み取りのたびに確認が必要です。背景を含め、この画像を AI に送る承認を組織から得ている場合だけ続けてください。' },
+  },
+  'contacts.japan.storeOnly': { defaultMessage: 'Store without AI', translations: { ja: 'AI を使わずに保存' } },
+  'contacts.japan.approveRead': { defaultMessage: 'Approved: read with AI', translations: { ja: '承認済み：AI で読み取る' } },
+  'contacts.japan.read': { defaultMessage: 'Read with AI', translations: { ja: 'AI で読み取る' } },
+  'contacts.japan.notRead': { defaultMessage: 'No saved reading', translations: { ja: '読み取り結果なし' } },
+  'contacts.japan.notReadBody': {
+    defaultMessage:
+      'No reading is saved for this card. Enter the details by hand or approve an AI reading. If you already tried, the image may have been processed.',
+    translations: {
+      ja: '読み取り結果が保存されていません。手入力するか、承認を確認して AI で読み取ってください。以前に読み取りを試した場合、画像がすでに処理されている可能性があります。',
+    },
+  },
+  'contacts.japan.registration': { defaultMessage: 'Registration', translations: { ja: '登録' } },
+  'contacts.japan.registrationLead': {
+    defaultMessage: 'Nothing is registered automatically. A member checks or enters every card. This applies to everyone in this Project.',
+    translations: { ja: '自動では登録しません。どの名刺もメンバーが確認または入力します。この Project の全員に適用されます。' },
+  },
+  'contacts.japan.modeReviewHint': {
+    defaultMessage: 'AI reads only the images a member approves. A member checks every result before it is registered. AI can misread.',
+    translations: { ja: 'メンバーが承認した画像だけを AI で読み取ります。誤読することがあるため、結果は必ずメンバーが確認してから登録します。' },
+  },
+  'contacts.japan.modeOffHint': {
+    defaultMessage: 'Images are not sent to AI. Each card is entered by hand.',
+    translations: { ja: '画像を AI に送りません。名刺ごとに手で入力します。' },
+  },
   'contacts.scan.lead': {
     defaultMessage: 'Take a photo or drop images. Each card is read and registered for you; only the ones the app is unsure about wait for you here.',
     translations: { ja: '名刺を撮影するか画像をドロップしてください。読み取った名刺は自動で登録し、迷ったものだけここで確認をお願いします。' },

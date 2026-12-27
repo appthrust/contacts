@@ -44,11 +44,26 @@ describe('contacts API client', () => {
       return Response.json({})
     })
     const image = new Blob(['fixture'])
-    await api.cards.upload({ image, fictional: 'haiku-vision' })
+    await api.cards.upload({ image, approval: 'haiku-vision' })
     await api.cards.retryOcr('one', 'nova-vision')
     await api.cards.upload({ image })
     await api.cards.retryOcr('two')
     expect(headers.map((h) => h.get('X-Contacts-Fictional-Image'))).toEqual(['haiku-vision', 'nova-vision', null, null])
+    expect(headers.map((h) => h.get('X-Contacts-Japan-Image'))).toEqual([null, null, null, null])
+  })
+  test('Japan approval and manual storage use their own header, never the fictional confirmation', async () => {
+    const headers: Headers[] = []
+    const api = createContactsApi(async (_, init) => {
+      headers.push(new Headers(init.headers))
+      return Response.json({})
+    })
+    const image = new Blob(['fixture'])
+    await api.cards.upload({ image, approval: 'haiku-jp-vision' })
+    await api.cards.upload({ image, approval: 'manual' })
+    await api.cards.retryOcr('one', 'haiku-jp-vision')
+    await api.cards.upload({ image })
+    expect(headers.map((h) => h.get('X-Contacts-Japan-Image'))).toEqual(['haiku-jp-vision', 'manual', 'haiku-jp-vision', null])
+    expect(headers.map((h) => h.get('X-Contacts-Fictional-Image'))).toEqual([null, null, null, null])
   })
   test('reads go to same-origin /api/contacts/v1 (config to /config) without any token, with only the set parameters', async () => {
     const { api, calls } = mockApi()

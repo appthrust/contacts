@@ -1,5 +1,8 @@
 import { describe, expect, mock, test } from 'bun:test'
 import { YAML } from 'bun'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { catalogContainsRelease, recordedDigest, renderEntry, submitEntry } from './publish-entry'
 
 const template = await Bun.file(new URL('../catalog/entry.yaml', import.meta.url)).text()
@@ -59,11 +62,68 @@ describe('renderEntry', () => {
 describe('pinned Haiku publication', () => {
   const first = '0.4.0-ink.1'
   const second = '0.4.0-ink.2'
+  const accepted = 'sha256:fff5c2389064ccca850867238e30dcd7e7ed5445f7424943c2fff30a7a143350'
+  const japan = '0.5.0-ink.1'
   const web = 'platform.appthrust.io/standalone-web-ai-v1'
   const postgres = 'platform.appthrust.io/project-postgresql-v1'
   const image = `ghcr.io/appthrust/contacts@${nextDigest}`
   const prior = renderEntry(template, '0.3.8', digest)
   type Document = { metadata: { annotations: Record<string, string> }; spec: { versions: typeof prior.versions } }
+
+  test('selects only the tag-bound build target or the accepted index for the workflow', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'contacts-release-'))
+    try {
+      const select = (version: string, ...args: string[]) => Bun.spawnSync({
+        cmd: [process.execPath, join(import.meta.dir, 'publish-entry.ts'), 'validate-version', '--version', version, ...args],
+        env: { GITHUB_OUTPUT: join(dir, version) },
+      })
+      for (const [version, output] of [
+        [second, 'target=haiku-vision\n'],
+        [japan, 'target=haiku-jp-vision\n'],
+        ['0.5.0-ink.12', 'target=haiku-jp-vision\n'],
+        ['0.4.0', `source=${first}\naccepted=${accepted}\n`],
+      ] as const) {
+        expect(select(version).exitCode).toBe(0)
+        expect(await Bun.file(join(dir, version)).text()).toBe(output)
+      }
+      expect(select(japan, '--target', 'haiku-vision').exitCode).not.toBe(0)
+      expect(select('0.5.0').exitCode).not.toBe(0)
+      expect(select('0.3.8').exitCode).not.toBe(0)
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  test('adds Japan as a separate standalone pin without changing signed Global or legacy history', async () => {
+    const stable = renderEntry(template, '0.4.0', accepted, renderEntry(template, first, accepted, prior))
+    const entry = renderEntry(template, japan, nextDigest, stable)
+    expect(entry.versions.slice(0, -1)).toEqual(stable.versions)
+    expect(entry.versions.at(-1)).toEqual({
+      name: japan, stream: `candidate-${japan}`, default: false, served: true, images: { web: image },
+    })
+    const before = YAML.parse(stable.definitionYAML) as Document
+    const after = YAML.parse(entry.definitionYAML) as Document
+    expect(after.spec).toEqual({ ...before.spec, versions: entry.versions })
+    for (const [key, pin] of [
+      [web, image],
+      [postgres, { database: { image, minimumLogicalStorageBytes: 1073741824 } }],
+    ] as const) {
+      expect(JSON.parse(after.metadata.annotations[key]!)).toEqual({
+        ...JSON.parse(before.metadata.annotations[key]!), [japan]: pin,
+      })
+    }
+    const index = { schemaVersion: 1, entries: [entry] }
+    expect(catalogContainsRelease(index, japan, nextDigest)).toBeTrue()
+    expect(catalogContainsRelease(index, '0.4.0', accepted)).toBeTrue()
+    expect(await recordedDigest(japan, 'https://catalog.example', 'test', async () => Response.json({ data: [entry] }))).toBe(nextDigest)
+    expect(renderEntry(template, japan, nextDigest, entry)).toEqual(entry)
+    expect(() => renderEntry(template, japan, digest, entry)).toThrow('different immutable images')
+    expect(() => renderEntry(template, '0.5.0', nextDigest, entry)).toThrow('stable publication is blocked')
+
+    after.metadata.annotations[postgres] = before.metadata.annotations[postgres]!
+    expect(() => renderEntry(template, second, digest, { ...entry, definitionYAML: YAML.stringify(after) }))
+      .toThrow(`cannot retrofit standalone enrollment for ${japan}`)
+  })
 
   test('retains legacy installations and grants only the selected Web and PostgreSQL pins', () => {
     const entry = renderEntry(template, first, nextDigest, prior)
@@ -111,7 +171,6 @@ describe('pinned Haiku publication', () => {
   })
 
   test('promotes only the exact signed index of the accepted candidate, preserving all history', () => {
-    const accepted = 'sha256:fff5c2389064ccca850867238e30dcd7e7ed5445f7424943c2fff30a7a143350'
     const tested = renderEntry(template, first, accepted, prior)
     const stable = renderEntry(template, '0.4.0', accepted, tested)
     expect(stable.versions.slice(0, -1)).toEqual(tested.versions)
@@ -133,7 +192,10 @@ describe('pinned Haiku publication', () => {
 
   test('never sends a stable or malformed release to Cloud before approval', async () => {
     const fetcher = mock(async () => Response.json({ data: [] }))
-    for (const version of ['0.4.0', '0.4.1', '0.4.0-ink.0', '0.4.0-rc.1', '0.4.0-ink.1.extra', '0.5.0-ink.1']) {
+    for (const version of [
+      '0.4.0', '0.4.1', '0.4.0-ink.0', '0.4.0-rc.1', '0.4.0-ink.1.extra',
+      '0.5.0', '0.5.1-ink.1', '0.5.0-ink.0', '0.5.0-rc.1', '0.5.0-ink.1.extra', '0.6.0-ink.1',
+    ]) {
       await expect(submitEntry(template, version, digest, 'https://catalog.example', 'test', fetcher))
         .rejects.toThrow('stable publication is blocked')
     }

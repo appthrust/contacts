@@ -40,22 +40,44 @@ func imageTooLarge() error {
 
 // Require a fresh member confirmation for both new images and saved cards.
 // A key with contacts:write does not authorize external image processing.
-func (a *API) requireFictionalCard(s *request) error {
-	if ocr.VisionModel(a.options.OCR.Extractor) == "" {
-		return nil
+func (a *API) cardConsent(s *request) (manual bool, err error) {
+	engine := a.options.OCR.Extractor
+	japan := s.r.Header.Values("X-Contacts-Japan-Image")
+	fictional := s.r.Header.Values("X-Contacts-Fictional-Image")
+	if engine != ocr.EngineJapanHaikuVision && len(japan) != 0 {
+		return false, httpx.Invalid("Japan-only reading requires a dedicated Contacts installation")
+	}
+	if ocr.VisionModel(engine) == "" {
+		return false, nil
 	}
 	if s.key {
-		return httpx.Forbidden()
+		return false, httpx.Forbidden()
 	}
-	if s.r.Header.Get("X-Contacts-Fictional-Image") != a.options.OCR.Extractor {
-		return httpx.Invalid("Confirm this fictional image for the selected reader")
+	if engine == ocr.EngineJapanHaikuVision {
+		if len(japan) != 1 || len(fictional) != 0 || (japan[0] != engine && japan[0] != "manual") {
+			return false, httpx.Invalid("Confirm Japan-only reading or choose manual entry")
+		}
+		return japan[0] == "manual", nil
 	}
-	return nil
+	if len(fictional) != 1 || fictional[0] != engine {
+		return false, httpx.Invalid("Confirm this fictional image for the selected reader")
+	}
+	return false, nil
 }
 
 func (a *API) upload(s *request) (any, int, error) {
-	if err := a.requireFictionalCard(s); err != nil {
+	manual, err := a.cardConsent(s)
+	if err != nil {
 		return nil, 0, err
+	}
+	if a.options.OCR.Extractor == ocr.EngineJapanHaikuVision && !manual {
+		available, err := a.readingAvailable(s)
+		if err != nil {
+			return nil, 0, err
+		}
+		if !available {
+			return nil, 0, httpx.Fail(409, "ocr_unavailable", "Reading is unavailable; choose manual entry")
+		}
 	}
 	// Bound both the complete multipart body and the image. Metadata gets a
 	// separate small allowance; parsing never spills unbounded data to disk.
@@ -111,6 +133,13 @@ func (a *API) upload(s *request) (any, int, error) {
 	}
 	contactID := domain.Nullable(s.r.FormValue("contactId"))
 	place := domain.Nullable(s.r.FormValue("place"))
+	if manual {
+		card, err := s.tx.CreateManualCard(image, contentType, contactID, exchangedAt, place, s.viewer)
+		if err != nil {
+			return nil, 0, err
+		}
+		return uploadResponse{Cards: []domain.BusinessCard{card}}, 202, nil
+	}
 	if a.options.Splitter != nil && s.bearer != "" && (contentType == "image/jpeg" || contentType == "image/png") {
 		width, height, splitErr := ocr.Decode(image, contentType)
 		var regions []ocr.Region
@@ -189,6 +218,9 @@ func (a *API) sheetImage(s *request) (any, int, error) {
 	return rawResponse{body: sheet.Image, contentType: sheet.ContentType, cacheControl: "private, max-age=3600"}, 200, err
 }
 func (a *API) confirm(s *request) (any, int, error) {
+	if a.options.OCR.Extractor == ocr.EngineJapanHaikuVision && s.key {
+		return nil, 0, httpx.Forbidden()
+	}
 	var input struct {
 		ContactID   *string              `json:"contactId"`
 		Contact     *domain.ContactInput `json:"contact"`
@@ -204,10 +236,18 @@ func (a *API) confirm(s *request) (any, int, error) {
 	return contact, 200, err
 }
 func (a *API) retryOCR(s *request) (any, int, error) {
-	if err := a.requireFictionalCard(s); err != nil {
+	manual, err := a.cardConsent(s)
+	if err != nil {
 		return nil, 0, err
 	}
-	if !a.options.OCR.Available {
+	if manual {
+		return nil, 0, httpx.Invalid("Confirm Japan-only reading before retrying")
+	}
+	available, err := a.readingAvailable(s)
+	if err != nil {
+		return nil, 0, err
+	}
+	if !available {
 		return nil, 0, httpx.Fail(409, "ocr_unavailable", "OCR is not available; enter the card details manually")
 	}
 	card, err := s.tx.RetryOCR(s.r.PathValue("id"), s.viewer)

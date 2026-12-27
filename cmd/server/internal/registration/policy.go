@@ -24,14 +24,15 @@ const (
 func Defaults() Settings { return domain.DefaultRegistrationSettings() }
 
 // ForEngine keeps unscored model output out of automatic registration by
-// default. Only an administrator saving settings for this reader can opt into auto;
-// a saved policy for another reader never grants that permission.
+// default. Japan Haiku always requires review, including when a saved policy
+// previously opted into automatic creation or linking.
 func ForEngine(s Settings, engine string) Settings {
 	if ocr.VisionModel(engine) != "" {
-		if len(s.ExtractorPreference) != 1 || s.ExtractorPreference[0] != engine {
-			if s.Mode == ModeAuto {
-				s.Mode = ModeReview
-			}
+		same := len(s.ExtractorPreference) == 1 && s.ExtractorPreference[0] == engine
+		if s.Mode == ModeAuto && (!same || engine == ocr.EngineJapanHaikuVision) {
+			s.Mode = ModeReview
+		}
+		if !same {
 			s.ExtractorPreference = []string{engine}
 		}
 		s.OCRModel = ""

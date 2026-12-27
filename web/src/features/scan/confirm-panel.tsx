@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Building2, Link2, Loader2, RotateCw, UserPlus, Users } from 'lucide-react'
+import { Building2, Link2, Loader2, UserPlus, Users } from 'lucide-react'
 import { useState } from 'react'
-import { contactsApi, readerName, type BusinessCard, type Contact, type ConfirmInput, type ContactSummary, type VisionReader } from '../../api/contacts'
+import { contactsApi, JAPAN_READER, type BusinessCard, type Contact, type ConfirmInput, type ContactSummary } from '../../api/contacts'
 import { contactQuery, contactSearchQuery, invalidateContacts } from '../../api/queries'
 import { useText } from '../../i18n'
 import { confirmCreateBody, formFromOcr, formProblems, LOW_CONFIDENCE, type ContactForm } from '../../model/contact'
@@ -9,6 +9,7 @@ import { cardFields } from '../../model/registration'
 import { ActionError, Badge, Button, Notice, useDebouncedValue } from '../../ui'
 import { ContactFields } from '../contacts/contact-fields'
 import { reviewTitle } from './card-status'
+import { RetryReading } from './retry-reading'
 import { SheetLink } from './sheet'
 
 /**
@@ -25,14 +26,15 @@ import { SheetLink } from './sheet'
 export function ConfirmPanel({
   card,
   ocrAvailable,
-  fictional,
+  extractor = '',
   onConfirmed,
   onCancel,
 }: {
   card: BusinessCard
   /** `me.ocr.available`: whether this Project has a gateway at all. */
   ocrAvailable: boolean
-  fictional?: VisionReader
+  /** `me.ocr.extractor`: decides which confirmation a new reading needs. */
+  extractor?: string
   onConfirmed: (contact: Contact) => void
   onCancel: () => void
 }) {
@@ -51,7 +53,6 @@ export function ConfirmPanel({
       await invalidateContacts(client)
     },
   })
-  const retry = useMutation({ mutationFn: () => contactsApi.cards.retryOcr(card.id, fictional), onSuccess: () => invalidateContacts(client) })
 
   const create = () => {
     setAttempted(true)
@@ -73,15 +74,10 @@ export function ConfirmPanel({
             </figcaption>
           ) : null}
         </figure>
-        <OcrNotice card={card} ocrAvailable={ocrAvailable} />
+        <OcrNotice card={card} ocrAvailable={ocrAvailable} japan={extractor === JAPAN_READER} />
         {canRetry ? (
           <div>
-            <Button size="sm" icon={<RotateCw />} loading={retry.isPending} onClick={() => {
-              if (!fictional || window.confirm(t('contacts.scan.confirmFictional', { model: readerName(fictional) }))) retry.mutate()
-            }}>
-              {t('contacts.ocr.retry')}
-            </Button>
-            {retry.isError ? <ActionError error={retry.error} className="mt-2" /> : null}
+            <RetryReading key={extractor} card={card} extractor={extractor} errorClassName="mt-2" />
           </div>
         ) : null}
         <section aria-labelledby={`candidates-${card.id}`} className="rounded-lg border border-line bg-stone-50/60 p-3">
@@ -144,7 +140,7 @@ export function ConfirmPanel({
 }
 
 /** Why the form is (or is not) pre-filled, and why automatic registration left this card to a member. */
-function OcrNotice({ card, ocrAvailable }: { card: BusinessCard; ocrAvailable: boolean }) {
+function OcrNotice({ card, ocrAvailable, japan }: { card: BusinessCard; ocrAvailable: boolean; japan: boolean }) {
   const { t } = useText()
   if (card.ocrState === 'pending') return <Notice>{t('contacts.confirm.pending')}</Notice>
   if (card.ocrState === 'failed') {
@@ -154,7 +150,12 @@ function OcrNotice({ card, ocrAvailable }: { card: BusinessCard; ocrAvailable: b
       </Notice>
     )
   }
-  if (card.ocrState === 'unavailable') return <Notice tone="warning">{t(ocrAvailable ? 'contacts.confirm.notRead' : 'contacts.confirm.noGateway')}</Notice>
+  if (card.ocrState === 'unavailable') {
+    const text = japan
+      ? ocrAvailable ? 'contacts.japan.notReadBody' : 'contacts.japan.unavailable'
+      : ocrAvailable ? 'contacts.confirm.notRead' : 'contacts.confirm.noGateway'
+    return <Notice tone="warning">{t(text)}</Notice>
+  }
   const lowConfidence = card.decisionReason === 'low_confidence' || (card.extraction !== null && card.extraction.overall < LOW_CONFIDENCE)
   if (card.decision === 'NeedsReview' && !card.contactId) {
     return (

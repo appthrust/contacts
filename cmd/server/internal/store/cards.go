@@ -107,8 +107,17 @@ func (t *Tx) recomputeEncounters(id string) error {
 	return t.Exec(`INSERT INTO encounters(contact_id,member_id,first_at,last_at,card_count) SELECT contact_id,owner_member_id,min(coalesce(exchanged_at,created_at)),max(coalesce(exchanged_at,created_at)),count(*) FROM cards WHERE contact_id=$1 GROUP BY contact_id,owner_member_id`, id)
 }
 func (t *Tx) CreateCard(image []byte, contentType string, contactID *string, exchangedAt *time.Time, place *string, sheet *SheetRef, v Viewer) (domain.BusinessCard, error) {
+	return t.createCard(image, contentType, contactID, exchangedAt, place, sheet, v, "pending")
+}
+
+// CreateManualCard never enters the claim queue, even if a reader is enabled
+// on another replica. A separate, confirmed retry can start a new read.
+func (t *Tx) CreateManualCard(image []byte, contentType string, contactID *string, exchangedAt *time.Time, place *string, v Viewer) (domain.BusinessCard, error) {
+	return t.createCard(image, contentType, contactID, exchangedAt, place, nil, v, "unavailable")
+}
+
+func (t *Tx) createCard(image []byte, contentType string, contactID *string, exchangedAt *time.Time, place *string, sheet *SheetRef, v Viewer, state string) (domain.BusinessCard, error) {
 	id := ulid.Make().String()
-	state := "pending"
 	if contactID != nil {
 		c, err := t.contact(*contactID, v)
 		if err != nil {

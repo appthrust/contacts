@@ -51,8 +51,13 @@ const TONE = {
   danger: 'bg-bad-soft text-bad-ink ring-red-200',
 } as const
 
-/** The chip's words, tone and icon for a status. */
-export function cardStatusLabel(t: Translate, status: CardStatus, card: Pick<BusinessCard, 'extraction'>): { text: string; tone: keyof typeof TONE; icon: ReactNode } {
+/** The chip's words, tone and icon for a status. `japan`: a member may have stored the card without AI on purpose, so OCR is not called unusable. */
+export function cardStatusLabel(
+  t: Translate,
+  status: CardStatus,
+  card: Pick<BusinessCard, 'extraction'>,
+  japan = false
+): { text: string; tone: keyof typeof TONE; icon: ReactNode } {
   switch (status.kind) {
     case 'registered': {
       const name = cardName(card) ?? t('contacts.scan.unnamed')
@@ -70,7 +75,7 @@ export function cardStatusLabel(t: Translate, status: CardStatus, card: Pick<Bus
     case 'failed':
       return { text: t('contacts.ocr.failed'), tone: 'danger', icon: <AlertTriangle /> }
     case 'unavailable':
-      return { text: t('contacts.ocr.unavailable'), tone: 'warning', icon: <Keyboard /> }
+      return { text: t(japan && !card.extraction ? 'contacts.japan.notRead' : 'contacts.ocr.unavailable'), tone: 'warning', icon: <Keyboard /> }
     case 'review':
       return { text: reviewTitle(t, status.reason), tone: 'warning', icon: <CircleAlert /> }
   }
@@ -81,9 +86,9 @@ export function cardStatusLabel(t: Translate, status: CardStatus, card: Pick<Bus
  * needs review (why) / OCR unavailable / failed. Unlike a Badge it wraps, since
  * "registered" carries the name and company.
  */
-export function CardStatusChip({ status, card, className }: { status: CardStatus; card: Pick<BusinessCard, 'extraction'>; className?: string }) {
+export function CardStatusChip({ status, card, japan, className }: { status: CardStatus; card: Pick<BusinessCard, 'extraction'>; japan?: boolean; className?: string }) {
   const { t } = useText()
-  const { text, tone, icon } = cardStatusLabel(t, status, card)
+  const { text, tone, icon } = cardStatusLabel(t, status, card, japan)
   return (
     <p
       className={cn(

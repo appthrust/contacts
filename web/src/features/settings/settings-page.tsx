@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Download, Save, ScanLine, ShieldCheck } from 'lucide-react'
 import { useId, useState, type ReactNode } from 'react'
-import { contactsApi, exportUrl, isContactsError, readerName, visionReader, type Me, type RegistrationMode, type Settings } from '../../api/contacts'
+import { contactsApi, exportUrl, isContactsError, JAPAN_READER, readerName, visionReader, type Me, type RegistrationMode, type Settings } from '../../api/contacts'
 import { meQuery, settingsQuery } from '../../api/queries'
 import type { MessageId } from '../../copy'
 import { useText } from '../../i18n'
@@ -18,6 +18,7 @@ import {
 } from '../../model/registration'
 import { useSession } from '../../shell/use-session'
 import { ActionError, Button, buttonClasses, cn, Field, Loading, LoadFailed, Notice, PageHeader, Section, Select, Toast, useDocumentTitle } from '../../ui'
+import { JapanFacts } from '../scan/japan-approval'
 
 /**
  * `/settings`: which engine reads cards and where the images go, the
@@ -27,6 +28,7 @@ import { ActionError, Button, buttonClasses, cn, Field, Loading, LoadFailed, Not
 export function SettingsPage() {
   const { t } = useText()
   const { me, config } = useSession()
+  const japan = me.ocr.extractor === JAPAN_READER
   useDocumentTitle(t('contacts.nav.settings'))
   const counts = [
     { label: t('contacts.settings.myCards'), value: me.counts.myCards },
@@ -40,15 +42,18 @@ export function SettingsPage() {
       <Section title={t('contacts.settings.ocr')}>
         <OcrEngineNotice ocr={me.ocr} />
       </Section>
-      <Section title={t('contacts.settings.registration')} lead={t('contacts.settings.registrationLead')}>
+      <Section
+        title={t(japan ? 'contacts.japan.registration' : 'contacts.settings.registration')}
+        lead={t(japan ? 'contacts.japan.registrationLead' : 'contacts.settings.registrationLead')}
+      >
         <RegistrationSettings canEdit={me.roles.contactsAdmin} ocr={me.ocr} />
       </Section>
       <Section title={t('contacts.settings.privacy')}>
         <div className="flex gap-3 rounded-lg border border-line bg-white px-4 py-3 text-sm text-stone-700">
           <ShieldCheck aria-hidden className="mt-0.5 size-4 shrink-0 text-accent" />
           <div className="grid gap-1.5">
-            <p>{t(visionReader(me.ocr.extractor) ? 'contacts.scan.fictional' : 'contacts.settings.privacyGateway')}</p>
-            <p>{t('contacts.settings.privacyStorage')}</p>
+            <p>{t(japan ? 'contacts.japan.approval' : visionReader(me.ocr.extractor) ? 'contacts.scan.fictional' : 'contacts.settings.privacyGateway')}</p>
+            <p>{t(japan ? 'contacts.japan.storage' : 'contacts.settings.privacyStorage')}</p>
             <p>{t('contacts.settings.privacyVisibility')}</p>
           </div>
         </div>
@@ -103,10 +108,18 @@ export function OcrEngineNotice({ ocr }: { ocr: Me['ocr'] }) {
 
 function EngineNotice({ ocr }: { ocr: Me['ocr'] }) {
   const { t } = useText()
+  const japan = ocr.extractor === JAPAN_READER
   if (!ocr.available) {
     return (
       <Notice tone="warning" title={t('contacts.settings.ocrOff')}>
-        {t('contacts.settings.ocrOffBody')}
+        {t(japan ? 'contacts.japan.unavailable' : 'contacts.settings.ocrOffBody')}
+      </Notice>
+    )
+  }
+  if (japan) {
+    return (
+      <Notice title={ocr.model}>
+        <JapanFacts ids={['contacts.japan.processing', 'contacts.japan.retention', 'contacts.japan.limits']} />
       </Notice>
     )
   }
@@ -145,6 +158,12 @@ const MODES: { mode: RegistrationMode; label: MessageId; hint: MessageId }[] = [
   { mode: 'off', label: 'contacts.settings.modeOff', hint: 'contacts.settings.modeOffHint' },
 ]
 
+/** The Japan build never registers a card without a member. */
+const JAPAN_MODES: typeof MODES = [
+  { mode: 'review', label: 'contacts.settings.modeReview', hint: 'contacts.japan.modeReviewHint' },
+  { mode: 'off', label: 'contacts.settings.modeOff', hint: 'contacts.japan.modeOffHint' },
+]
+
 const REQUIRED_FIELD_LABELS: Record<RequiredFieldOption, MessageId> = {
   fullName: 'contacts.form.fullName',
   company: 'contacts.form.company',
@@ -181,7 +200,8 @@ export function RegistrationForm({ stored, canEdit, ocr }: { stored: Settings; c
   const dirty = settingsChanged(stored, form)
   const valid = !problems.autoCreateThreshold && !problems.autoLinkThreshold
   const locked = !canEdit || save.isPending
-  const thresholdsOn = form.mode === 'auto'
+  const japan = ocr.extractor === JAPAN_READER
+  const fictional = visionReader(ocr.extractor)
   const change = (next: Settings) => {
     if (save.isError) save.reset()
     setDraft(next)
@@ -197,8 +217,8 @@ export function RegistrationForm({ stored, canEdit, ocr }: { stored: Settings; c
       className="grid gap-5 rounded-lg border border-line bg-white px-4 py-4 sm:px-5"
     >
       {canEdit ? null : <Notice>{t('contacts.settings.adminOnly')}</Notice>}
-      {visionReader(ocr.extractor) && thresholdsOn ? <Notice tone="warning">{t('contacts.scan.visionAuto')}</Notice> : null}
-      {!visionReader(ocr.extractor) && (
+      {fictional && form.mode === 'auto' ? <Notice tone="warning">{t('contacts.scan.visionAuto')}</Notice> : null}
+      {!fictional && !japan && (
         <Field id={`${id}-ocr-model`} label={t('contacts.settings.ocrModel')}>
           <Select id={`${id}-ocr-model`} value={form.ocrModel} disabled={locked} onChange={(event) => change({ ...form, ocrModel: event.target.value })}>
             <option value="">{t('contacts.settings.releaseModel', { model: ocr.releaseModel || t('contacts.settings.gatewayDefault') })}</option>
@@ -213,8 +233,8 @@ export function RegistrationForm({ stored, canEdit, ocr }: { stored: Settings; c
       )}
       <fieldset disabled={locked} className="min-w-0">
         <legend className="text-sm font-medium text-stone-800">{t('contacts.settings.mode')}</legend>
-        <div className="mt-2 grid gap-2 sm:grid-cols-3">
-          {MODES.map(({ mode, label, hint }) => (
+        <div className={cn('mt-2 grid gap-2', japan ? 'sm:grid-cols-2' : 'sm:grid-cols-3')}>
+          {(japan ? JAPAN_MODES : MODES).map(({ mode, label, hint }) => (
             <label
               key={mode}
               className={cn(
@@ -240,70 +260,7 @@ export function RegistrationForm({ stored, canEdit, ocr }: { stored: Settings; c
         </div>
       </fieldset>
 
-      <fieldset disabled={locked || !thresholdsOn} className="min-w-0">
-        <legend className="text-sm font-medium text-stone-800">{t('contacts.settings.thresholds')}</legend>
-        <p className="mt-0.5 text-xs text-stone-500">{t(thresholdsOn ? 'contacts.settings.thresholdsLead' : 'contacts.settings.thresholdsAutoOnly')}</p>
-        <div className="mt-3 grid gap-5 sm:grid-cols-2">
-          <ThresholdSlider
-            id={`${id}-create`}
-            label={t('contacts.settings.autoCreateThreshold')}
-            hint={t('contacts.settings.autoCreateThresholdHint')}
-            error={problems.autoCreateThreshold ? t('contacts.settings.thresholdRange') : undefined}
-            value={form.autoCreateThreshold}
-            onChange={(value) => change({ ...form, autoCreateThreshold: value })}
-          />
-          <ThresholdSlider
-            id={`${id}-link`}
-            label={t('contacts.settings.autoLinkThreshold')}
-            hint={t('contacts.settings.autoLinkThresholdHint')}
-            error={problems.autoLinkThreshold ? t('contacts.settings.thresholdRange') : undefined}
-            value={form.autoLinkThreshold}
-            onChange={(value) => change({ ...form, autoLinkThreshold: value })}
-          />
-        </div>
-      </fieldset>
-
-      <fieldset disabled={locked} className="min-w-0">
-        <legend className="text-sm font-medium text-stone-800">{t('contacts.settings.requiredFields')}</legend>
-        <p className="mt-0.5 text-xs text-stone-500">{t('contacts.settings.requiredFieldsHint')}</p>
-        <div className="mt-2 flex flex-wrap gap-x-5 gap-y-2">
-          {REQUIRED_FIELD_OPTIONS.map((field) => (
-            <label key={field} className={cn('flex items-center gap-2 text-sm text-stone-800', locked ? 'cursor-not-allowed opacity-70' : 'cursor-pointer')}>
-              <input
-                type="checkbox"
-                checked={form.requiredFields.includes(field)}
-                onChange={(event) => change(toggleRequiredField(form, field, event.target.checked))}
-                className="size-4 accent-accent"
-              />
-              {t(REQUIRED_FIELD_LABELS[field])}
-            </label>
-          ))}
-        </div>
-      </fieldset>
-
-      <div>
-        <label className={cn('flex items-start gap-3 text-sm', locked ? 'cursor-not-allowed opacity-70' : 'cursor-pointer')}>
-          <input
-            type="checkbox"
-            role="switch"
-            checked={form.privateDefault}
-            disabled={locked}
-            onChange={(event) => change({ ...form, privateDefault: event.target.checked })}
-            aria-describedby={`${id}-private-hint`}
-            className="peer sr-only"
-          />
-          <span
-            aria-hidden
-            className="relative mt-0.5 inline-flex h-5 w-9 shrink-0 rounded-full bg-stone-300 transition-colors peer-checked:bg-accent peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent after:absolute after:top-0.5 after:left-0.5 after:size-4 after:rounded-full after:bg-white after:shadow-sm after:transition-transform peer-checked:after:translate-x-4"
-          />
-          <span className="min-w-0">
-            <span className="block font-medium text-stone-800">{t('contacts.settings.privateDefault')}</span>
-            <span id={`${id}-private-hint`} className="mt-0.5 block text-xs text-stone-500">
-              {t('contacts.settings.privateDefaultHint')}
-            </span>
-          </span>
-        </label>
-      </div>
+      {japan ? null : <AutoRegistrationFields id={id} form={form} locked={locked} onChange={change} />}
 
       {save.isError ? (
         isContactsError(save.error) && save.error.status === 403 ? (
@@ -330,6 +287,81 @@ export function RegistrationForm({ stored, canEdit, ocr }: { stored: Settings; c
         </Toast>
       ) : null}
     </form>
+  )
+}
+
+/** The policy fields only automatic registration uses. */
+function AutoRegistrationFields({ id, form, locked, onChange }: { id: string; form: Settings; locked: boolean; onChange: (next: Settings) => void }) {
+  const { t } = useText()
+  const problems = settingsProblems(form)
+  const thresholdsOn = form.mode === 'auto'
+  return (
+    <>
+      <fieldset disabled={locked || !thresholdsOn} className="min-w-0">
+        <legend className="text-sm font-medium text-stone-800">{t('contacts.settings.thresholds')}</legend>
+        <p className="mt-0.5 text-xs text-stone-500">{t(thresholdsOn ? 'contacts.settings.thresholdsLead' : 'contacts.settings.thresholdsAutoOnly')}</p>
+        <div className="mt-3 grid gap-5 sm:grid-cols-2">
+          <ThresholdSlider
+            id={`${id}-create`}
+            label={t('contacts.settings.autoCreateThreshold')}
+            hint={t('contacts.settings.autoCreateThresholdHint')}
+            error={problems.autoCreateThreshold ? t('contacts.settings.thresholdRange') : undefined}
+            value={form.autoCreateThreshold}
+            onChange={(value) => onChange({ ...form, autoCreateThreshold: value })}
+          />
+          <ThresholdSlider
+            id={`${id}-link`}
+            label={t('contacts.settings.autoLinkThreshold')}
+            hint={t('contacts.settings.autoLinkThresholdHint')}
+            error={problems.autoLinkThreshold ? t('contacts.settings.thresholdRange') : undefined}
+            value={form.autoLinkThreshold}
+            onChange={(value) => onChange({ ...form, autoLinkThreshold: value })}
+          />
+        </div>
+      </fieldset>
+
+      <fieldset disabled={locked} className="min-w-0">
+        <legend className="text-sm font-medium text-stone-800">{t('contacts.settings.requiredFields')}</legend>
+        <p className="mt-0.5 text-xs text-stone-500">{t('contacts.settings.requiredFieldsHint')}</p>
+        <div className="mt-2 flex flex-wrap gap-x-5 gap-y-2">
+          {REQUIRED_FIELD_OPTIONS.map((field) => (
+            <label key={field} className={cn('flex items-center gap-2 text-sm text-stone-800', locked ? 'cursor-not-allowed opacity-70' : 'cursor-pointer')}>
+              <input
+                type="checkbox"
+                checked={form.requiredFields.includes(field)}
+                onChange={(event) => onChange(toggleRequiredField(form, field, event.target.checked))}
+                className="size-4 accent-accent"
+              />
+              {t(REQUIRED_FIELD_LABELS[field])}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+
+      <div>
+        <label className={cn('flex items-start gap-3 text-sm', locked ? 'cursor-not-allowed opacity-70' : 'cursor-pointer')}>
+          <input
+            type="checkbox"
+            role="switch"
+            checked={form.privateDefault}
+            disabled={locked}
+            onChange={(event) => onChange({ ...form, privateDefault: event.target.checked })}
+            aria-describedby={`${id}-private-hint`}
+            className="peer sr-only"
+          />
+          <span
+            aria-hidden
+            className="relative mt-0.5 inline-flex h-5 w-9 shrink-0 rounded-full bg-stone-300 transition-colors peer-checked:bg-accent peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent after:absolute after:top-0.5 after:left-0.5 after:size-4 after:rounded-full after:bg-white after:shadow-sm after:transition-transform peer-checked:after:translate-x-4"
+          />
+          <span className="min-w-0">
+            <span className="block font-medium text-stone-800">{t('contacts.settings.privateDefault')}</span>
+            <span id={`${id}-private-hint`} className="mt-0.5 block text-xs text-stone-500">
+              {t('contacts.settings.privateDefaultHint')}
+            </span>
+          </span>
+        </label>
+      </div>
+    </>
   )
 }
 

@@ -10,15 +10,24 @@ const imageRepository = 'ghcr.io/appthrust/contacts'
 const standaloneWebAI = 'platform.appthrust.io/standalone-web-ai-v1'
 const projectPostgres = 'platform.appthrust.io/project-postgresql-v1'
 const sharedHTTP = 'platform.appthrust.io/shared-http-v1'
-const candidate = /^0\.4\.0-ink\.[1-9]\d*$/
+const globalHaiku = { target: 'haiku-vision' } as const
+const japanHaiku = { target: 'haiku-jp-vision' } as const
 
 // A stable tag may only promote the index explicitly accepted on ink.
 const promotions = new Map<string, { source: string; digest: string }>([
   ['0.4.0', { source: '0.4.0-ink.1', digest: 'sha256:fff5c2389064ccca850867238e30dcd7e7ed5445f7424943c2fff30a7a143350' }],
 ])
+
+// A tag either builds one fixed target or promotes a verified index, never both.
+function publicationFor(version: string) {
+  if (/^0\.4\.0-ink\.[1-9]\d*$/.test(version)) return globalHaiku
+  if (/^0\.5\.0-ink\.[1-9]\d*$/.test(version)) return japanHaiku
+  return promotions.get(version)
+}
+
 function standaloneStream(version: string): string | undefined {
-  if (candidate.test(version)) return `candidate-${version}`
-  if (promotions.has(version)) return `pinned-${version}`
+  const release = publicationFor(version)
+  if (release) return `${'target' in release ? 'candidate' : 'pinned'}-${version}`
 }
 const digestPattern = /^sha256:[a-f0-9]{64}$/
 const versionPattern = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*)?$/
@@ -54,24 +63,26 @@ interface Definition {
   }
 }
 
-function validateVersion(version: string): void {
+function validateVersion(version: string) {
   if (version.length > 63 || !versionPattern.test(version)) {
     throw new Error('version must be SemVer without a v prefix or build metadata (at most 63 characters)')
   }
-  if (!standaloneStream(version) && !/^0\.[1-3]\.\d+$/.test(version)) {
+  const release = publicationFor(version)
+  if (!release && !/^0\.[1-3]\.\d+$/.test(version)) {
     throw new Error('unsupported release; stable publication is blocked until a candidate is accepted')
   }
+  return release
 }
 
-function validatePublication(version: string): void {
-  validateVersion(version)
-  if (!standaloneStream(version)) throw new Error('legacy tags require their original release source')
+function validatePublication(version: string) {
+  const release = validateVersion(version)
+  if (!release) throw new Error('legacy tags require their original release source')
+  return release
 }
 
 export function validateRelease(version: string, digest: string): void {
-  validateVersion(version)
-  const accepted = promotions.get(version)
-  if (accepted && accepted.digest !== digest) throw new Error('stable publication is blocked for an unaccepted digest')
+  const release = validateVersion(version)
+  if (release && 'digest' in release && release.digest !== digest) throw new Error('stable publication is blocked for an unaccepted digest')
   if (!digestPattern.test(digest) || digest === `sha256:${'0'.repeat(64)}`) {
     throw new Error('digest must be a non-placeholder sha256 image index digest')
   }
@@ -383,10 +394,12 @@ async function main(): Promise<void> {
   const { values } = parseArgs({ args, options: { version: { type: 'string' }, digest: { type: 'string' } }, strict: true })
   if (subcommand === 'validate-version' || subcommand === 'recorded') {
     if (!values.version || values.digest !== undefined) throw new Error(`usage: bun hack/publish-entry.ts ${subcommand} --version <semver>`)
-    validatePublication(values.version)
+    const release = validatePublication(values.version)
     if (subcommand === 'validate-version') {
-      const pin = promotions.get(values.version)
-      if (pin && process.env.GITHUB_OUTPUT) await appendFile(process.env.GITHUB_OUTPUT, `source=${pin.source}\naccepted=${pin.digest}\n`)
+      const output = 'target' in release
+        ? `target=${release.target}\n`
+        : `source=${release.source}\naccepted=${release.digest}\n`
+      if (process.env.GITHUB_OUTPUT) await appendFile(process.env.GITHUB_OUTPUT, output)
       return
     }
     const token = process.env.CLOUD_CATALOG_ADMIN_TOKEN

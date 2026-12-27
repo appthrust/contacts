@@ -87,9 +87,10 @@ jobs:
         if: steps.release.outputs.accepted == '' && steps.previous.outputs.digest == ''
         env:
           VERSION: ${{ steps.release.outputs.version }}
+          TARGET: ${{ steps.release.outputs.target }}
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          docker buildx build --target haiku-vision --platform linux/amd64,linux/arm64 --push \
+          docker buildx build --target "${TARGET:?missing candidate build target}" --platform linux/amd64,linux/arm64 --push \
             --tag "ghcr.io/appthrust/contacts:$VERSION" \
             --label "org.opencontainers.image.source=https://github.com/appthrust/contacts" \
             --label "org.opencontainers.image.version=$VERSION" \

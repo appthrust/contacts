@@ -72,6 +72,18 @@ func TestNovaReviewedBeforeEmailLink(t *testing.T) {
 	require.Equal(t, Decision{Kind: NeedsReview, Reason: "missing_field:fullName"}, Decide(s, x, r))
 }
 
+func TestJapanHaikuRequiresReviewEvenWithSavedAuto(t *testing.T) {
+	s := Defaults()
+	s.ExtractorPreference = []string{ocr.EngineJapanHaikuVision}
+	x := ocr.Extraction{Engine: ocr.EngineJapanHaikuVision, Overall: 1, Fields: ocr.Fields{FullName: "Example"}}
+	want := Decision{Kind: NeedsReview, Reason: "policy"}
+	require.Equal(t, want, Decide(s, x, resolve.Resolution{}))
+	match := resolve.Resolution{Contacts: []resolve.Candidate{{ContactID: "known", Score: 1, Reason: "email"}}}
+	require.Equal(t, want, Decide(s, x, match))
+	s.Mode = ModeOff
+	require.Equal(t, Unavailable, Decide(s, x, match).Kind)
+}
+
 func TestValidateSettings(t *testing.T) {
 	require.NoError(t, Validate(Defaults()))
 	for _, tc := range []struct {

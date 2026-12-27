@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient, useSuspenseInfiniteQuery } from '@tanstack/react-query'
-import { ChevronDown, IdCard, Keyboard, RotateCw, Undo2 } from 'lucide-react'
+import { ChevronDown, IdCard, Keyboard, Undo2 } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
-import { contactsApi, readerName, visionReader, type BusinessCard } from '../../api/contacts'
+import { contactsApi, JAPAN_READER, type BusinessCard } from '../../api/contacts'
 import { invalidateContacts, myCardsQuery } from '../../api/queries'
 import { useText } from '../../i18n'
 import { cardName, groupSheetRuns } from '../../model/contact'
@@ -10,6 +10,7 @@ import { paths } from '../../routes/paths'
 import { useSession } from '../../shell/use-session'
 import { ActionError, Button, ConfirmDialog, EmptyState, formatDate, LinkButton, Toast } from '../../ui'
 import { CardStatusChip } from './card-status'
+import { RetryReading } from './retry-reading'
 import { SheetLink, SheetTag } from './sheet'
 
 /**
@@ -80,8 +81,6 @@ function CardTile({ card, onOpen, onUnlinked }: { card: BusinessCard; onOpen: ()
   const { me } = useSession()
   const client = useQueryClient()
   const [undoing, setUndoing] = useState(false)
-  const fictional = visionReader(me.ocr.extractor)
-  const retry = useMutation({ mutationFn: () => contactsApi.cards.retryOcr(card.id, fictional), onSuccess: () => invalidateContacts(client) })
   const unlink = useMutation({
     mutationFn: () => contactsApi.cards.unlink(card.id),
     onSuccess: async () => {
@@ -106,7 +105,7 @@ function CardTile({ card, onOpen, onUnlinked }: { card: BusinessCard; onOpen: ()
         <img src={card.imageUrl} alt="" loading="lazy" className="size-full object-cover" />
       </button>
       <div className="flex flex-1 flex-col gap-1 px-3.5 py-3">
-        <CardStatusChip status={status} card={card} className="mb-1" />
+        <CardStatusChip status={status} card={card} japan={me.ocr.extractor === JAPAN_READER} className="mb-1" />
         {/* A registered card's chip already names the person and company. */}
         {status.kind === 'registered' ? null : (
           <>
@@ -122,7 +121,6 @@ function CardTile({ card, onOpen, onUnlinked }: { card: BusinessCard; onOpen: ()
           </p>
           {card.sheetId ? <SheetTag /> : null}
         </div>
-        {retry.isError ? <ActionError error={retry.error} className="mt-2" /> : null}
         <div className="mt-auto flex flex-wrap items-center gap-2 pt-2">
           {status.kind === 'registered' || status.kind === 'linked' ? (
             <LinkButton href={paths.contact(status.contactId)} size="sm">
@@ -139,13 +137,7 @@ function CardTile({ card, onOpen, onUnlinked }: { card: BusinessCard; onOpen: ()
               {t('contacts.scan.confirm')}
             </Button>
           ) : null}
-          {status.kind === 'failed' && me.ocr.available ? (
-            <Button size="sm" icon={<RotateCw />} loading={retry.isPending} onClick={() => {
-              if (!fictional || window.confirm(t('contacts.scan.confirmFictional', { model: readerName(fictional) }))) retry.mutate()
-            }}>
-              {t('contacts.ocr.retry')}
-            </Button>
-          ) : null}
+          {status.kind === 'failed' && me.ocr.available ? <RetryReading key={me.ocr.extractor} card={card} extractor={me.ocr.extractor} errorClassName="order-first w-full" /> : null}
           {status.kind === 'unavailable' || status.kind === 'failed' ? (
             <Button size="sm" tone={status.kind === 'unavailable' ? 'primary' : 'secondary'} icon={<Keyboard />} onClick={onOpen}>
               {t('contacts.scan.enterByHand')}

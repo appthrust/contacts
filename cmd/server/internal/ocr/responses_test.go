@@ -92,6 +92,31 @@ func TestNovaGateway(t *testing.T) {
 	require.Equal(t, 6, calls)
 }
 
+func TestVisionServiceUnavailableByReader(t *testing.T) {
+	var picture bytes.Buffer
+	require.NoError(t, png.Encode(&picture, image.NewRGBA(image.Rect(0, 0, 4, 4))))
+	for _, engine := range []string{EngineNovaVision, EngineHaikuVision, EngineJapanHaikuVision} {
+		t.Run(engine, func(t *testing.T) {
+			calls := 0
+			ex, err := NewVisionExtractor(engine, "pj-test", novaBase, "test-app", roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				calls++
+				w := httptest.NewRecorder()
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return w.Result(), nil
+			}))
+			require.NoError(t, err)
+			_, err = ex.Extract(t.Context(), picture.Bytes(), "image/png", "member")
+			require.Error(t, err)
+			if engine == EngineJapanHaikuVision {
+				require.ErrorIs(t, err, ErrUnavailable)
+			} else {
+				require.NotErrorIs(t, err, ErrUnavailable)
+			}
+			require.Equal(t, 1, calls)
+		})
+	}
+}
+
 func TestNovaResponseReview(t *testing.T) {
 	read := func(answer string) (Extraction, error) {
 		data, _ := json.Marshal(answer)

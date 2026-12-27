@@ -66,7 +66,7 @@ const ito: ContactSummary = {
 }
 
 /** Server-renders the panel with the duplicate search for `name` already answered. */
-function render(card: BusinessCard, { ocrAvailable = true, candidates = [] as ContactSummary[], language = 'ja' as 'ja' | 'en' } = {}) {
+function render(card: BusinessCard, { ocrAvailable = true, extractor = 'gateway-vision', candidates = [] as ContactSummary[], language = 'ja' as 'ja' | 'en' } = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
   const name = card.extraction?.fields.fullName?.trim()
   if (name) client.setQueryData(contactSearchQuery(name).queryKey, candidates)
@@ -75,7 +75,7 @@ function render(card: BusinessCard, { ocrAvailable = true, candidates = [] as Co
       <I18nProvider language={language}>{node}</I18nProvider>
     </QueryClientProvider>
   )
-  return renderToStaticMarkup(wrap(<ConfirmPanel card={card} ocrAvailable={ocrAvailable} onConfirmed={() => {}} onCancel={() => {}} />))
+  return renderToStaticMarkup(wrap(<ConfirmPanel card={card} ocrAvailable={ocrAvailable} extractor={extractor} onConfirmed={() => {}} onCancel={() => {}} />))
 }
 
 describe('card confirm panel', () => {
@@ -123,6 +123,20 @@ describe('card confirm panel', () => {
     expect(html).toContain('名前を入れると、登録済みの人を探します。')
     expect(html).not.toContain('value="伊藤 さくら"')
     expect(html).not.toContain('もう一度読み取る')
+  })
+
+  test('a card stored without AI in the Japan build is not called a failure, and can be read only while the reader is usable', () => {
+    const stored: BusinessCard = { ...read, ocrState: 'unavailable', extraction: null, decision: 'Unavailable' }
+    const connected = render(stored, { extractor: 'haiku-jp-vision', language: 'en' })
+    expect(connected).toContain('No reading is saved for this card.')
+    expect(connected).toContain('the image may have been processed')
+    expect(connected).toContain('Read with AI</button>')
+    expect(connected).not.toContain('Retry reading')
+    expect(connected).toContain('Create contact')
+    const off = render(stored, { extractor: 'haiku-jp-vision', ocrAvailable: false, language: 'en' })
+    expect(off).toContain('AI reading is off or not connected')
+    expect(off).not.toContain('Read with AI</button>')
+    expect(off).toContain('Create contact')
   })
 
   test('a failed read shows the reason and offers a retry when a gateway exists', () => {

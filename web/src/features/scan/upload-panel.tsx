@@ -1,14 +1,40 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { Camera, CheckCircle2, Loader2, UploadCloud, XCircle } from 'lucide-react'
-import { useId, useRef, useState, type DragEvent } from 'react'
-import { contactsApi, ContactsApiError, readerName, type BusinessCard, type UploadResult, type VisionReader } from '../../api/contacts'
+import { useId, useLayoutEffect, useRef, useState, type DragEvent } from 'react'
+import { contactsApi, ContactsApiError, JAPAN_READER, readerName, visionReader, type BusinessCard, type UploadApproval, type UploadResult } from '../../api/contacts'
 import { invalidateContacts } from '../../api/queries'
 import { useText } from '../../i18n'
 import { dateInputToIso, IMAGE_TYPES, MAX_IMAGE_BYTES, todayInput } from '../../model/contact'
 import { Button, buttonClasses, cn, errorMessageId, Field, TextInput } from '../../ui'
+import { JapanApprovalDialog, waitingFor, type WaitingImages } from './japan-approval'
 import { UploadedSheet } from './sheet'
 
 type Upload = { key: number; name: string; status: 'uploading' | 'done' | 'error'; error?: unknown; result?: UploadResult }
+
+/** Keep the original on this device until the member approves this image. */
+function LocalPreview({ file }: { file: File }) {
+  const preview = useRef<HTMLElement>(null)
+  const image = useRef<HTMLImageElement>(null)
+  useLayoutEffect(() => {
+    // A held Enter must not approve the next file. Move focus off the
+    // previous action before the next preview is painted.
+    preview.current?.focus()
+    const node = image.current
+    if (!node || localProblem(file)) return
+    const url = URL.createObjectURL(file)
+    node.src = url
+    return () => {
+      node.removeAttribute('src')
+      URL.revokeObjectURL(url)
+    }
+  }, [file])
+  return (
+    <figure ref={preview} tabIndex={-1} className="grid gap-1">
+      <img ref={image} alt="" className="max-h-48 w-full rounded-lg object-contain" />
+      <figcaption className="break-all text-center text-stone-800">{file.name}</figcaption>
+    </figure>
+  )
+}
 
 /** At most this many uploads run at once; the rest wait in the queue. */
 const PARALLEL_UPLOADS = 3
@@ -28,23 +54,28 @@ function localProblem(file: File): ContactsApiError | undefined {
  * camera on phones). Every chosen image is uploaded with the shared "met on"
  * day and place; each shows its own progress row. An image the server split
  * into several cards (a sheet) shows them as one group under its row, each
- * card with its own status; `onOpen` opens a card from there.
+ * card with its own status; `onOpen` opens a card from there. In the Japan
+ * build the chosen images wait on this device until the member approves them.
  */
-export function UploadPanel({ onOpen, fictional }: { onOpen?: (card: BusinessCard) => void; fictional?: VisionReader }) {
+export function UploadPanel({ onOpen, extractor, ocrAvailable }: { onOpen?: (card: BusinessCard) => void; extractor: string; ocrAvailable: boolean }) {
   const { t } = useText()
   const id = useId()
   const client = useQueryClient()
   const input = useRef<HTMLInputElement>(null)
   const nextKey = useRef(0)
   const [uploads, setUploads] = useState<Upload[]>([])
+  /** Chosen images waiting for the member's approval (Japan build). */
+  const [stored, setWaiting] = useState<WaitingImages>({ extractor, ocrAvailable, files: [] })
+  const waiting = waitingFor(stored, extractor, ocrAvailable)
+  // Stored during render, so switching back does not bring the old question back.
+  if (waiting !== stored) setWaiting(waiting)
   const [dragging, setDragging] = useState(false)
   const [day, setDay] = useState(todayInput)
   const [place, setPlace] = useState('')
 
   const update = (key: number, change: Partial<Upload>) => setUploads((current) => current.map((upload) => (upload.key === key ? { ...upload, ...change } : upload)))
 
-  async function uploadAll(files: File[]) {
-    if (fictional && !window.confirm(t('contacts.scan.confirmFictional', { model: readerName(fictional) }))) return
+  async function uploadAll(files: File[], approval?: UploadApproval) {
     const jobs = files.map((file) => ({ file, key: nextKey.current++ }))
     setUploads((current) => [...current, ...jobs.map(({ file, key }): Upload => ({ key, name: file.name, status: 'uploading' }))])
     const exchangedAt = dateInputToIso(day)
@@ -57,7 +88,7 @@ export function UploadPanel({ onOpen, fictional }: { onOpen?: (card: BusinessCar
           continue
         }
         try {
-          const result = await contactsApi.cards.upload({ image: job.file, fileName: job.file.name, exchangedAt, place: place.trim() || undefined, fictional })
+          const result = await contactsApi.cards.upload({ image: job.file, fileName: job.file.name, exchangedAt, place: place.trim() || undefined, approval })
           update(job.key, { status: 'done', result })
           // Each card appears as soon as it is stored; the list then polls its OCR.
           void invalidateContacts(client)
@@ -70,8 +101,19 @@ export function UploadPanel({ onOpen, fictional }: { onOpen?: (card: BusinessCar
   }
 
   const choose = (files: FileList | null) => {
-    if (files && files.length > 0) void uploadAll([...files])
+    if (files && files.length > 0) {
+      const fictional = visionReader(extractor)
+      if (extractor === JAPAN_READER) setWaiting({ extractor, ocrAvailable, files: [...files] })
+      else if (!fictional || window.confirm(t('contacts.scan.confirmFictional', { model: readerName(fictional) }))) void uploadAll([...files], fictional)
+    }
     if (input.current) input.current.value = ''
+  }
+  const cancel = () => setWaiting({ extractor, ocrAvailable, files: [] })
+  const current = waiting.files[0]
+  const approve = (approval: UploadApproval) => {
+    if (!current) return
+    setWaiting({ ...waiting, files: waiting.files.slice(1) })
+    void uploadAll([current], approval)
   }
   const onDrop = (event: DragEvent) => {
     event.preventDefault()
@@ -123,6 +165,16 @@ export function UploadPanel({ onOpen, fictional }: { onOpen?: (card: BusinessCar
           <TextInput id={`${id}-place`} value={place} onChange={(event) => setPlace(event.target.value)} placeholder={t('contacts.scan.placePlaceholder')} />
         </Field>
       </div>
+      <JapanApprovalDialog
+        open={waiting.files.length > 0}
+        title={t('contacts.japan.uploadTitle', { count: waiting.files.length })}
+        ocrAvailable={ocrAvailable}
+        onRead={() => approve(JAPAN_READER)}
+        onManual={() => approve('manual')}
+        onCancel={cancel}
+      >
+        {current ? <LocalPreview key={waiting.files.length} file={current} /> : null}
+      </JapanApprovalDialog>
       {uploads.length > 0 ? (
         <div className="rounded-xl border border-line bg-white p-4 lg:col-span-2">
           <div className="mb-2 flex items-center justify-between gap-3">

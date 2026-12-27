@@ -1,8 +1,9 @@
 # Contacts
 
 Contacts is AppThrust's business-card scanning and shared contacts app.
-For **0.4.0**, install a new pinned instance and use fictional data only.
-Claude Haiku 5.5 is the standard reader. Review each image before saving.
+The **Japan Haiku** build is for organization-approved cards and always
+requires review. **0.4.0** uses Global Haiku for fictional cards only.
+These are separate installations, not a switch on an existing key.
 The Marketplace default stays on 0.3.8; no existing installation is migrated.
 The Go server in `cmd/server` serves the React SPA,
 `/api/contacts/v1/*`, `/config`, and `/launcher` from one origin behind the OIDC
@@ -83,7 +84,36 @@ CPU-only model such as `llm` (`gemma3:4b`, about 160 seconds per card on 2 CPUs)
 finishes instead of failing with `context deadline exceeded`. Cards uploaded
 meanwhile stay `pending` and are read in order.
 
-### Application Vision (fictional cards only)
+### Japan Haiku (0.5.0 candidate series)
+
+Build with `--target haiku-jp-vision`. This is a separate build for a new
+pinned installation with its own Project database. No stable 0.5.0 image
+is authorized by this change. Do not reuse a 0.4.0 installation, database
+or consent. Keep sign-in required and connect the Web component to Platform.
+
+To enable reading, follow the [Japan Haiku Gateway requirements](https://github.com/appthrust/platform/blob/main/docs/guides/operations/ai-gateway.md#allow-real-data-with-japan-haiku).
+An administrator must enable real data in the organization policy and
+explicitly allow `jp.anthropic.claude-haiku-5-5` in the Project. Select the
+dedicated real-data connection for the Web component, not a Global model.
+A connection does not prove permission. The Gateway checks access, Japan
+inference (Tokyo or Osaka), disabled invocation logging and the dedicated
+Bedrock Project's `none` retention before dispatch.
+
+Upload only images your organization authorizes, including the background.
+Use one card per image. Confirm each upload or retry; API clients send
+`X-Contacts-Japan-Image: haiku-jp-vision`. Contacts sends the normalized
+JPEG and extraction instructions through the Project Gateway, never to a
+fallback model. The Gateway's retention requirement does **not** apply to
+Contacts: its Project database stores card images, extractions and contacts.
+Check the fields and visibility before creating a contact or linking to one.
+
+For storage without AI, choose manual entry (`X-Contacts-Japan-Image: manual`
+on upload). Such images are never queued. A later read requires a separate
+confirmation. Without a connection, when reading is off, or if the Gateway
+refuses a request, enter the details by hand. Settings allow review or
+reading off, never automatic creation or linking.
+
+### Global Application Vision (fictional cards only)
 
 The default Docker target `haiku-vision` uses `global.anthropic.claude-haiku-5-5`.
 For a local build use the same package secret as below. `nova-vision` selects
@@ -174,7 +204,8 @@ image. The published catalog carries the rest of the immutable version history.
 
 When a release is authorized, push a `v<semver>` tag. The publisher workflow:
 
-1. Builds a `0.4.0-ink.N` candidate for Linux amd64 and arm64 and signs
+1. Builds a `0.5.0-ink.N` (Japan) or `0.4.0-ink.N` (Global) candidate
+   for Linux amd64 and arm64 and signs
    its image index. After acceptance, record its exact version and digest in
    the publisher. The stable tag verifies the candidate signature and signed
    catalog before signing the same index, without rebuilding it.

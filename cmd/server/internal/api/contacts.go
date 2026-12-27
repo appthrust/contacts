@@ -36,7 +36,11 @@ func (a *API) me(s *request) (any, int, error) {
 	out.Roles.ContactsAdmin = s.viewer.Admin
 	out.Directory.PublicURL = domain.Nullable(a.options.DirectoryPublicURL)
 	out.Directory.Linked = s.member.DirectoryPersonID != nil
-	out.OCR.Available = a.options.OCR.Available
+	available, err := a.readingAvailable(s)
+	if err != nil {
+		return nil, 0, err
+	}
+	out.OCR.Available = available
 	out.OCR.Extractor = a.options.OCR.Extractor
 	out.OCR.ReleaseModel = a.options.OCR.ReleaseModel
 	out.OCR.SheetSplit = a.options.OCR.SheetSplit
@@ -46,7 +50,6 @@ func (a *API) me(s *request) (any, int, error) {
 	} else if a.options.OCR.Probe != nil {
 		out.OCR.OCRModelInfo = a.options.OCR.Probe(s.r.Context(), s.bearer)
 	}
-	var err error
 	out.Counts, err = s.tx.Counts(s.viewer)
 	return out, 200, err
 }

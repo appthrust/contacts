@@ -26,6 +26,11 @@ RUN --mount=type=cache,target=/root/.cache/go-build --mount=type=cache,target=/g
     CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
     go build -trimpath -ldflags='-s -w -X main.visionBuild=haiku-vision' -o /out/contacts-server ./cmd/server
 
+FROM server-source AS haiku-jp-server
+RUN --mount=type=cache,target=/root/.cache/go-build --mount=type=cache,target=/go/pkg/mod \
+    CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
+    go build -trimpath -ldflags='-s -w -X main.visionBuild=haiku-jp-vision' -o /out/contacts-server ./cmd/server
+
 FROM server-source AS server-builder
 RUN --mount=type=cache,target=/root/.cache/go-build --mount=type=cache,target=/go/pkg/mod \
     CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
@@ -45,5 +50,9 @@ COPY --from=nova-server /out/contacts-server /contacts-server
 FROM runtime AS contacts
 COPY --from=server-builder /out/contacts-server /contacts-server
 
+FROM runtime AS haiku-jp-vision
+COPY --from=haiku-jp-server /out/contacts-server /contacts-server
+
+# Keep Global Haiku as the default for builds without --target.
 FROM runtime AS haiku-vision
 COPY --from=haiku-server /out/contacts-server /contacts-server

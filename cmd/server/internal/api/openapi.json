@@ -168,7 +168,7 @@
       "put": {
         "operationId": "putSettings",
         "summary": "Replace project registration settings (admin only)",
-        "description": "Project Admin only; access keys are refused with 403 key_not_permitted. Validates the mode and thresholds in the inclusive range 0..1. Runtime extractor preferences change only after the settings transaction commits.",
+        "description": "Project Admin only; access keys are refused with 403 key_not_permitted. Validates the mode and thresholds in the inclusive range 0..1. Japan Haiku accepts review or off only. Runtime extractor preferences change only after the settings transaction commits.",
         "requestBody": {
           "required": true,
           "content": {
@@ -910,7 +910,7 @@
             }
           }
         },
-        "description": "Card owner or admin. Explicitly confirmed contacts are active regardless of OCR confidence; changes have source member and newly created contacts have registeredBy member. Extractions never change. A newly created contact starts at version 1 with one creation change. Recomputes encounters on old and new contacts; existing contacts receive a version increment and one change under the transaction lock. No If-Match header is required.",
+        "description": "Card owner or admin. Japan Haiku requires a signed-in member, not an access key. Explicitly confirmed contacts are active regardless of OCR confidence; changes have source member and newly created contacts have registeredBy member. Extractions never change. A newly created contact starts at version 1 with one creation change. Recomputes encounters on old and new contacts; existing contacts receive a version increment and one change under the transaction lock. No If-Match header is required.",
         "parameters": [
           {
             "name": "id",
@@ -4019,7 +4019,8 @@
                 "description": "True when a sheet splitter is configured. Detection failures fall back to a single card."
               },
               "available": {
-                "type": "boolean"
+                "type": "boolean",
+                "description": "A reader is configured. For Japan Haiku this is also false when reading is turned off. The Gateway checks actual authorization and data retention at dispatch."
               }
             },
             "required": [
